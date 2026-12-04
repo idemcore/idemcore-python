@@ -89,6 +89,10 @@ asyncio.run(main())
 receipt = client.get_receipt("rcpt_...")             # GET /v1/receipts/{id}
 log = client.get_receipt_log("rcpt_...")             # GET /v1/receipts/{id}/log
 print(log.log_format)                                # idemcore-log/r1-public
+# get_receipt_log has no log_format parameter; it returns the log the API
+# serves by default (r1-public). To fetch a format v2 log, call
+# GET /v1/receipts/{id}/log?log_format=v2 yourself and check it with
+# idemcore-verify 0.4.0 or later.
 
 client.verify_remote(r.receipt, messages=r.messages, salt=r.salt,
                      output_token_ids=r.output_token_ids)   # POST /v1/receipts/verify
@@ -129,7 +133,7 @@ python -m idemcore trace verify run.trace.json
 python -m idemcore trace replay run.trace.json
 ```
 
-See [docs/agent-replay.md](docs/agent-replay.md) ([Tiếng Việt](docs/agent-replay.vi.md)) and `examples/agent_replay.py`.
+See [docs/agent-replay.md](https://github.com/idemcore/idemcore-python/blob/main/docs/agent-replay.md) ([Tiếng Việt](https://github.com/idemcore/idemcore-python/blob/main/docs/agent-replay.vi.md)) and [examples/agent_replay.py](https://github.com/idemcore/idemcore-python/blob/main/examples/agent_replay.py).
 
 ## Errors
 

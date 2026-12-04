@@ -242,19 +242,34 @@ class TraceTests(unittest.TestCase):
                 self.assertEqual(T._cli(["verify", p, "--no-receipts"]), 1)
 
     def test_cross_language_fixture(self):
-        """A trace recorded by the JS SDK (test/fixtures) verifies here."""
+        """A trace recorded by the JS SDK (test/fixtures/js.trace.json) verifies here.
+
+        That fixture is signed with the JS repo's throwaway test key, which is
+        not this repo's vectors.json key; both public keys are passed so the
+        check can actually run.
+        """
         p = os.path.join(HERE, "fixtures", "js.trace.json")
-        if not os.path.exists(p):
-            self.skipTest("no JS fixture")
+        with open(os.path.join(HERE, "fixtures", "js_test_key.jwk.json"), encoding="utf-8") as fh:
+            js_key = json.load(fh)
+        keys = {"keys": list(V["keys"]) + [js_key]}
         t = T.load_trace(p)
-        v = T.verify_trace(t, keys=KEYS)
+        v = T.verify_trace(t, keys=keys)
         self.assertTrue(v.ok, v.errors)
 
         def agent_js(s):
             agent(s)
             s.tool("floats", {"x": 0.1, "y": [1e-7, 2.5]})  # JS wrote 1e-7: compared by value
-        r = T.replay(t, self.c, agent=agent_js, keys=KEYS)
-        self.assertTrue(r.ok, r.summary())
+        r = T.replay(t, self.c, agent=agent_js, keys=keys)
+        # Tool and note steps match (including 1e-7 vs 1e-07). Model text and
+        # token ids match too; chain_digest / chain_check differ because this
+        # repo's mock receipts are not the JS repo's test receipts.
+        self.assertEqual([s.type for s in r.steps], ["model", "tool", "note", "model", "tool"])
+        for s in r.steps:
+            if s.type == "model":
+                self.assertEqual(sorted(s.diffs),
+                                 ["receipt chain_check differs", "receipt chain_digest differs"], s)
+            else:
+                self.assertTrue(s.identical, s)
 
 
 if __name__ == "__main__":

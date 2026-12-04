@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- README links to docs and examples use absolute GitHub URLs so they work on PyPI.
+- README notes that `get_receipt_log` has no `log_format` parameter (format v2
+  logs are checked with `idemcore-verify` 0.4.0 or later).
+- Tests include the JS SDK's `js.trace.json` fixture and its test public key, so
+  the cross-language trace test runs instead of being skipped.
+
 ## 0.3.1 (2026-11-20)
 
 - No longer depends on `idemcore-verify`; the only dependency is `cryptography`.
