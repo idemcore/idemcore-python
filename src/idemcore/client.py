@@ -172,6 +172,19 @@ def _sse_events(resp: Any) -> Iterator[str]:
         yield "\n".join(buf)
 
 
+_SA_KEY_RE = re.compile(r"^idsa_[A-Za-z0-9_-]{43}$")
+_UUID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+
+
+def _check_sa(v: Any, where: str) -> Dict[str, Any]:
+    if not (isinstance(v, Mapping) and v.get("type") == "idemcore_service_account" and v.get("version") == 1
+            and isinstance(v.get("key"), str) and _SA_KEY_RE.match(v["key"])
+            and isinstance(v.get("service_account_id"), str) and _UUID_RE.match(v["service_account_id"])):
+        raise error_from(401, "authentication_error",
+                         f"{where} is not an Idemcore service-account key file (type idemcore_service_account, version 1)")
+    return dict(v)
+
+
 class Idemcore:
     """Synchronous client.
 
@@ -184,8 +197,35 @@ class Idemcore:
     """
 
     def __init__(self, api_key: Optional[str] = None, *, base_url: Optional[str] = None,
-                 timeout: float = 120.0, max_retries: int = 2, user_agent: Optional[str] = None):
-        self._api_key = api_key if api_key is not None else os.environ.get("IDEMCORE_API_KEY")
+                 timeout: float = 120.0, max_retries: int = 2, user_agent: Optional[str] = None,
+                 access_token: Optional[str] = None, service_account_key: Optional[Mapping[str, Any]] = None,
+                 key_file: Optional[str] = None, scopes: Optional[Sequence[str]] = None):
+        """Credentials, first match wins: ``api_key``, ``access_token`` (a ready idt_ token, not refreshed),
+        ``service_account_key`` (a parsed key file), ``key_file`` (path to a service-account or API key file);
+        then the environment in the CLI's order: IDEMCORE_ACCESS_TOKEN (alias IDEMCORE_TOKEN), IDEMCORE_API_KEY,
+        IDEMCORE_CREDENTIALS_FILE. Service-account keys are exchanged for short-lived access tokens
+        (client credentials, optional ``scopes``) that are reused until a minute before expiry."""
+        self._api_key: Optional[str] = None
+        self._token: Optional[str] = None
+        self._sa: Optional[Dict[str, Any]] = None
+        self._sa_tok: Optional[tuple] = None
+        self._scopes = list(scopes) if scopes else None
+        if api_key is not None:
+            self._api_key = api_key
+        elif access_token:
+            self._token = access_token
+        elif service_account_key is not None:
+            self._sa = _check_sa(service_account_key, "service_account_key")
+        elif key_file:
+            self._load_file(key_file)
+        else:
+            t = (os.environ.get("IDEMCORE_ACCESS_TOKEN") or os.environ.get("IDEMCORE_TOKEN") or "").strip()
+            if t:
+                self._token = t
+            elif os.environ.get("IDEMCORE_API_KEY"):
+                self._api_key = os.environ.get("IDEMCORE_API_KEY")
+            elif os.environ.get("IDEMCORE_CREDENTIALS_FILE"):
+                self._load_file(os.environ["IDEMCORE_CREDENTIALS_FILE"])
         url = (base_url or os.environ.get("IDEMCORE_BASE_URL") or DEFAULT_BASE_URL).rstrip("/")
         self.base_url = url[:-3] if url.endswith("/v1") else url
         self.timeout = timeout
@@ -193,7 +233,57 @@ class Idemcore:
         self.user_agent = user_agent or f"idemcore-python/{__version__}"
 
     def __repr__(self) -> str:  # never show the key
-        return f"Idemcore(base_url={self.base_url!r}, api_key={'set' if self._api_key else 'missing'})"
+        kind = "api_key" if self._api_key else "access_token" if self._token else "service_account" if self._sa else "missing"
+        return f"Idemcore(base_url={self.base_url!r}, api_key={'set' if self._api_key else 'missing'}, credential={kind})"
+
+    def _load_file(self, path: str) -> None:
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                v = json.load(f)
+        except (OSError, ValueError) as e:
+            raise error_from(401, "authentication_error", f"cannot read the credentials file {path}: {e}") from None
+        if isinstance(v, dict) and v.get("type") == "idemcore_api_key" and isinstance(v.get("key"), str):
+            self._api_key = v["key"]
+        else:
+            self._sa = _check_sa(v, path)
+
+    def _bearer(self, force: bool = False) -> str:
+        if self._api_key:
+            return self._api_key
+        if self._token:
+            return self._token
+        if not self._sa:
+            raise error_from(401, "authentication_error", "no credentials: pass api_key=, access_token=, service_account_key= "
+                             "or key_file=, or set IDEMCORE_ACCESS_TOKEN, IDEMCORE_API_KEY or IDEMCORE_CREDENTIALS_FILE")
+        if not force and self._sa_tok and time.time() < self._sa_tok[1] - 60:
+            return self._sa_tok[0]
+        form = {"grant_type": "client_credentials", "client_id": "sa:" + self._sa["service_account_id"], "client_secret": self._sa["key"]}
+        if self._scopes:
+            form["scope"] = " ".join(self._scopes)
+        req = urllib.request.Request(self.base_url + "/v1/oauth/token", data=urllib.parse.urlencode(form).encode(), method="POST",
+                                     headers={"User-Agent": self.user_agent, "Accept": "application/json",
+                                              "Content-Type": "application/x-www-form-urlencoded"})
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                body = json.loads(resp.read() or b"{}")
+        except urllib.error.HTTPError as e:
+            try:
+                b = json.loads(e.read() or b"{}")
+            except ValueError:
+                b = {}
+            e.close()
+            if e.code in (400, 401):
+                desc = b.get("error_description") or (b.get("error") if isinstance(b.get("error"), str) else None) or f"HTTP {e.code}"
+                raise error_from(401, "authentication_error", f"service-account sign-in failed: {desc}") from None
+            err = b.get("error") if isinstance(b.get("error"), dict) else {}
+            raise error_from(e.code, err.get("type"), err.get("message") or f"HTTP {e.code}") from None
+        except (urllib.error.URLError, OSError) as e:
+            raise APIConnectionError(f"could not reach {self.base_url}: {e}") from None
+        tok = body.get("access_token") if isinstance(body, dict) else None
+        if not isinstance(tok, str) or not tok:
+            raise error_from(401, "authentication_error", "service-account sign-in failed: no access_token in the response")
+        self._sa_tok = (tok, time.time() + float(body.get("expires_in") or 300))
+        return tok
 
     # ---------------------------------------------------------------- transport
     def _request(self, method: str, path: str, *, body: Any = None, query: Optional[Mapping[str, Any]] = None,
@@ -209,10 +299,8 @@ class Idemcore:
             data = json.dumps(body, ensure_ascii=False).encode("utf-8")
             headers["Content-Type"] = "application/json"
         if auth:
-            if not self._api_key:
-                raise error_from(401, "authentication_error",
-                                 "no API key: pass api_key= or set IDEMCORE_API_KEY")
-            headers["Authorization"] = "Bearer " + self._api_key
+            headers["Authorization"] = "Bearer " + self._bearer()
+        renewed = False
         retries = self.max_retries if method == "GET" else 0  # never repeat a chat call
         attempt = 0
         while True:
@@ -220,6 +308,11 @@ class Idemcore:
             try:
                 resp = urllib.request.urlopen(req, timeout=self.timeout)
             except urllib.error.HTTPError as e:
+                if e.code == 401 and auth and self._sa and not renewed:  # token revoked or expired early: mint once more
+                    e.close()
+                    renewed = True
+                    headers["Authorization"] = "Bearer " + self._bearer(force=True)
+                    continue
                 hdrs = {k.lower(): v for k, v in e.headers.items()}
                 text = e.read().decode("utf-8", "replace")
                 e.close()
