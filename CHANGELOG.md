@@ -7,8 +7,6 @@
   tokens with OAuth client credentials, reused until a minute before expiry and renewed once on 401. The
   environment is read in the CLI's order (access token, API key, credentials file). `repr()` shows only the
   credential kind.
-
-
 - README links to docs and examples use absolute GitHub URLs so they work on PyPI.
 - README notes that `get_receipt_log` has no `log_format` parameter (format v2
   logs are checked with `idemcore-verify` 0.4.0 or later).
