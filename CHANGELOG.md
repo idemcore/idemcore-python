@@ -1,6 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.3.2
+
+- Auth: `access_token=` (or `IDEMCORE_ACCESS_TOKEN` / `IDEMCORE_TOKEN`), `service_account_key=`, `key_file=`
+  (or `IDEMCORE_CREDENTIALS_FILE`) and `scopes=`. Service-account keys are exchanged for short-lived access
+  tokens with OAuth client credentials, reused until a minute before expiry and renewed once on 401. The
+  environment is read in the CLI's order (access token, API key, credentials file). `repr()` shows only the
+  credential kind.
+
 
 - README links to docs and examples use absolute GitHub URLs so they work on PyPI.
 - README notes that `get_receipt_log` has no `log_format` parameter (format v2

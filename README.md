@@ -33,6 +33,20 @@ export IDEMCORE_API_KEY="ick_..."
 The client reads `IDEMCORE_API_KEY` (and, optionally, `IDEMCORE_BASE_URL`, default
 `https://api.idemcore.net`). You can also pass `Idemcore(api_key=...)`.
 
+### Other credentials (CI, bots, service accounts)
+
+```python
+Idemcore(access_token=os.environ["CI_IDEMCORE_TOKEN"])     # a ready idt_ token, not refreshed
+Idemcore(key_file="sa-key.json", scopes=["chat"])          # service-account key file
+Idemcore(service_account_key=json.loads(key_json))         # a parsed key file
+```
+
+With no credential argument the client reads, in the same order as the CLI: `IDEMCORE_ACCESS_TOKEN`
+(alias `IDEMCORE_TOKEN`), `IDEMCORE_API_KEY`, then `IDEMCORE_CREDENTIALS_FILE` (a service-account or API key
+file). Service-account keys are exchanged for short-lived access tokens (OAuth client credentials) that are reused
+until a minute before they expire and renewed once if the API answers 401. Create a key with
+`idemcore service-accounts keys create SA --output-file sa-key.json`.
+
 ## Quickstart
 
 ```python
