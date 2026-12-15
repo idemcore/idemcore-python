@@ -478,8 +478,7 @@ class Idemcore:
         if format == "json":
             body["format"] = "json"
             return self._request("POST", "/v1/audit/export", body=body)[0]
-        if format != "ndjson":
-            raise InvalidRequestError("format must be 'ndjson' or 'json'", type="invalid_request_error")
+        # any other format value is not checked here: the request is sent without it and the answer is read as ndjson (as in the JS SDK)
         text, _ = self._request("POST", "/v1/audit/export", body=body, raw=True)
         return [json.loads(line) for line in text.splitlines() if line.strip()]
 

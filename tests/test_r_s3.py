@@ -78,3 +78,16 @@ class F2BadSaltIsAFailedLevel(unittest.TestCase):
         self.assertTrue(verify_receipt(r, keys=V["keys"], messages=V["messages"], salt=V["salt_b64u"]).ok)
         raw = base64.urlsafe_b64decode(V["salt_b64u"] + "=" * (-len(V["salt_b64u"]) % 4))
         self.assertTrue(verify_receipt(r, keys=V["keys"], messages=V["messages"], salt=raw).ok)
+
+
+class F4AuditFormatPassThrough(_Base):
+    def test_an_unknown_format_is_sent_without_it_and_read_as_ndjson(self):
+        lines = self.c.audit_export("2026-10-01", "2026-10-02", format="csv")
+        self.assertEqual(lines[0]["type"], "header")
+        self.assertEqual(self.last()["body"], {"since": "2026-10-01", "until": "2026-10-02"})
+
+    def test_json_and_ndjson_are_unchanged(self):
+        self.assertEqual(self.c.audit_export(format="json")["format"], "idemcore-audit-export/r1")
+        self.assertEqual(self.last()["body"], {"format": "json"})
+        self.c.audit_export(format="ndjson")
+        self.assertEqual(self.last()["body"], {})
