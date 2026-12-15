@@ -63,8 +63,11 @@ def _chat_result(data: Dict[str, Any], messages: List[Message], headers: Mapping
     choice = (data.get("choices") or [{}])[0]
     idem = data.get("idemcore") or {}
     receipt = data.get("idemcore_receipt") or idem.get("receipt") or {}
+    if not isinstance(receipt.get("receipt_id"), str):
+        # every answer carries a signed receipt (docs); an answer without one is a server error, as in the JS SDK
+        raise IdemcoreError("response carried no receipt", type="server_error")
     disc = idem.get("disclosure") or {}
-    rid = receipt.get("receipt_id") or headers.get("idemcore-receipt-id") or ""
+    rid = receipt["receipt_id"]
     return ChatResult(
         text=(choice.get("message") or {}).get("content") or "",
         receipt_id=rid,

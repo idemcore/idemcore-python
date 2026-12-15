@@ -91,3 +91,16 @@ class F4AuditFormatPassThrough(_Base):
         self.assertEqual(self.last()["body"], {"format": "json"})
         self.c.audit_export(format="ndjson")
         self.assertEqual(self.last()["body"], {})
+
+
+class F5ChatWithoutReceipt(_Base):
+    def test_an_answer_without_a_receipt_raises(self):
+        from idemcore.client import _chat_result
+        for data in ({"id": "x", "choices": [{"message": {"content": "t"}}]}, {"idemcore_receipt": {}}, {"idemcore_receipt": {"receipt_id": 5}}):
+            with self.assertRaises(idemcore.IdemcoreError) as cm:
+                _chat_result(data, [], {"idemcore-receipt-id": "rcpt_" + "a" * 24})
+            self.assertEqual((cm.exception.message, cm.exception.type), ("response carried no receipt", "server_error"))
+
+    def test_an_answer_with_a_receipt_is_unchanged(self):
+        r = self.c.chat("hi")
+        self.assertTrue(r.receipt_id.startswith("rcpt_"))
