@@ -60,6 +60,7 @@ _HEX16 = re.compile(r"^[0-9a-f]{16}$")
 _HEXF = re.compile(r"^[0-9a-fA-F]{1,16}$")
 _ISSUED = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,6})?Z$")
 _KEY_ID = re.compile(r"ed25519:[0-9a-f]{16}")
+_SIGNATURE = re.compile(r"[A-Za-z0-9_-]{86}")  # Ed25519 signature: 64 bytes, base64url without padding
 _COMMON = {
     "receipt_version": str, "receipt_id": str, "issued_at": str, "tenant_id": str,
     "model_id": str, "weights_hash": str, "engine_build": str,
@@ -459,7 +460,8 @@ def _whole_floats(v: Any, path: str = "$"):
 
 def format_warnings(r: Any) -> List[str]:
     """Transition-profile warnings for a receipt object: T-3 (a whole number that was parsed from a literal with a fraction
-    part or an exponent, such as 20.0), T-4 (empty id string), T-5 (negative variant or seed). A duplicate key and the
+    part or an exponent, such as 20.0), T-4 (empty id string), T-5 (negative variant or seed), T-6 (a signature that is not the canonical
+    spelling of its bytes). A duplicate key and the
     literal text itself are not visible in a parsed value; use receipt_text_warnings on the JSON text."""
     if not isinstance(r, dict):
         return []
@@ -472,6 +474,9 @@ def format_warnings(r: Any) -> List[str]:
     for k in ("variant", "seed"):
         if isinstance(r.get(k), int) and not isinstance(r[k], bool) and r[k] < 0:
             out.append(f"T-5: {k} is negative" + _SOON)
+    sig = r.get("signature")
+    if isinstance(sig, str) and _SIGNATURE.fullmatch(sig) and b64u(b64u_decode(sig)) != sig:
+        out.append("T-6: the signature is not canonical base64url" + _SOON)
     return out
 
 
@@ -550,6 +555,8 @@ def check_format(r: Any) -> List[str]:
         errs.append(f"{chk} must be 16 lowercase hex")
     if not _KEY_ID.fullmatch(r["key_id"]):
         errs.append("key_id must be ed25519: followed by 16 lowercase hex digits")
+    if not _SIGNATURE.fullmatch(r["signature"]):
+        errs.append("signature must be 86 base64url characters (64 bytes, no padding)")
     if r["privacy"] not in ("hash_only", "full"):
         errs.append("privacy must be hash_only or full")
     if r["prompt_tokens"] < 1 or r["output_tokens"] < 0:
@@ -585,8 +592,6 @@ def verify_l1(receipt: Any, keys: KeysLike = None) -> LevelResult:
         return _res("L1", ["signature is not base64url"], warn)
     if len(sig) != 64 or not pk.verify(sig, signing_payload(receipt)):
         return _res("L1", ["signature does not verify"], warn)
-    if b64u(sig) != receipt["signature"]:
-        warn.append("T-6: the signature is not canonical base64url" + _SOON)
     warn += list(pk.warnings)
     return _res("L1", [], warn, key_id=pk.key_id, key_source=pk.source)
 

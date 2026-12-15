@@ -55,3 +55,27 @@ class FormatRules(unittest.TestCase):
             self.assertEqual(v.check_format(dict(r, key_id="ed25519:0123456789abcdef")), [], ver)
             self.assertTrue(v.check_format(dict(r, key_id=7)))
         self.for_all(f)
+
+    def test_signature(self):
+        def f(ver, r):
+            s = r["signature"]
+            for b in [s[:85], s + "A", s[:40], "", s[:85] + "=", s[:85] + "+", s[:85] + "/", s[:85] + " ", s[:85] + "\n", s[:85] + "\u00e9", s + "=="]:
+                errs = v.check_format(dict(r, signature=b))
+                self.assertTrue(any(e.startswith("signature must be") for e in errs), (ver, b, errs))
+                self.assertNotIn(s[:20], " | ".join(errs), "the value is not echoed")
+            self.assertTrue(v.check_format(dict(r, signature=5)))
+            # the last character of 64 bytes carries 4 unused bits: another value there is the same bytes (T-6)
+            r2 = dict(r, signature=s[:85] + ALPHA[ALPHA.index(s[-1]) ^ 1])
+            self.assertEqual(v.check_format(r2), [], ver)
+            self.assertEqual([w.split(":")[0] for w in v.format_warnings(r2)], ["T-6"], ver)
+            self.assertEqual(v.format_warnings(r), [], ver)
+        self.for_all(f)
+
+    def test_signature_t6_is_given_once_and_still_verifies(self):
+        keys = v.load_keys({"keys": V["keys"]})
+        r = V["receipts"]["hash_only"]
+        spelled = dict(r, signature=r["signature"][:85] + ALPHA[ALPHA.index(r["signature"][-1]) ^ 1])
+        res = v.verify_l1(spelled, keys)
+        self.assertTrue(res.ok, res.errors)
+        self.assertEqual(len([w for w in res.warnings if w.startswith("T-6")]), 1)
+        self.assertEqual(v.verify_l1(r, keys).warnings, [])
