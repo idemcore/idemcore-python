@@ -272,5 +272,74 @@ class TraceTests(unittest.TestCase):
                 self.assertTrue(s.identical, s)
 
 
+class TraceNumberFormTests(unittest.TestCase):
+    """W-01: tool arguments and results use the RFC 8785 number form, the same text the JS SDK writes."""
+
+    ES = [(1e-7, "1e-7"), (-1e-7, "-1e-7"), (1.5e-7, "1.5e-7"), (1e-6, "0.000001"), (1e-5, "0.00001"), (0.1, "0.1"), (4.35, "4.35"),
+          (12.5, "12.5"), (2.0, "2"), (100.0, "100"), (-0.0, "0"), (0.0, "0"), (1e16, "10000000000000000"),
+          (123456789012345680000.0, "123456789012345680000"), (1e21, "1e+21"), (1.5e21, "1.5e+21"), (5e-324, "5e-324"),
+          (1.7976931348623157e308, "1.7976931348623157e+308"), (0.30000000000000004, "0.30000000000000004"), (-12345.678, "-12345.678")]
+
+    def test_floats_use_the_8785_form(self):
+        for x, want in self.ES:
+            self.assertEqual(T.trace_json(x), want, x)
+            self.assertEqual(T.trace_json({"a": [x]}), '{"a":[' + want + ']}', x)
+
+    def test_small_number_hash_input_is_the_js_form(self):
+        self.assertEqual(T.trace_json({"x": 1e-7}), '{"x":1e-7}')   # was 1e-07 before W-01
+
+    def test_whole_numbers_keep_their_text_and_hash(self):
+        import json as _json
+        values = [0, 1, -1, 42, 2**53 - 1, -(2**53 - 1), 10**30, True, False, None, "text é", "", [], {}, [1, [2, {"b": 1, "a": [3]}]],
+                  {"z": 1, "a": {"y": [1, 2, 3], "x": None}, "é": "ü", "n": -7},
+                  {"query": "weather", "limit": 5, "flags": [True, False], "nested": {"k": 0}}]
+        for v in values:
+            for sk in (True, False):
+                old = _json.dumps(v, sort_keys=sk, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+                self.assertEqual(T.trace_json(v, sort_keys=sk), old, repr(v))
+        old_args = '{"flags":[true,false],"limit":5,"nested":{"k":0},"query":"weather"}'
+        args = values[-1]
+        self.assertEqual(T.trace_json(args), old_args)
+        self.assertEqual(T._h("trace-text", old_args.encode()), T._h("trace-text", T.trace_json(args).encode()))
+
+    def setUp(self):
+        self.api = MockAPI().__enter__()
+        self.c = Idemcore(KEY, base_url=self.api.url + "/v1", max_retries=1)
+
+    def tearDown(self):
+        self.api.__exit__()
+
+    def test_a_recorded_step_with_whole_numbers_keeps_its_text_and_verifies(self):
+        s = T.Session(self.c)
+        s.chat(Q, max_tokens=16)
+        s.tool("t", {"q": 1, "ids": [1, 2]}, lambda q, ids: {"n": 3, "ok": True, "big": 2**53 - 1})
+        t = s.finish()
+        body = t["steps"][1]["body"]
+        self.assertEqual(body["args_json"], '{"ids":[1,2],"q":1}')       # the text before W-01
+        self.assertEqual(body["result_json"], '{"n":3,"ok":true,"big":9007199254740991}')
+        self.assertTrue(T.verify_trace(t, keys=KEYS).ok)
+
+    def test_a_recorded_small_number_is_written_in_the_js_form_and_verifies(self):
+        s = T.Session(self.c)
+        s.chat(Q, max_tokens=16)
+        s.tool("t", {"x": 1e-7}, lambda x: {"y": 2.5e-7, "z": 3.0})
+        t = s.finish()
+        body = t["steps"][1]["body"]
+        self.assertEqual(body["args_json"], '{"x":1e-7}')
+        self.assertEqual(body["result_json"], '{"y":2.5e-7,"z":3}')
+        self.assertTrue(T.verify_trace(t, keys=KEYS).ok)
+
+    def test_key_coercion_and_ordering_match_the_json_module(self):
+        import json as _json
+        for v in [{1: "a", 2: "b"}, {True: 1}, {None: 1}, {"b": 1, "a": 2, "B": 3, "é": 4}, {1.5: "x"}]:
+            self.assertEqual(T.trace_json(v), _json.dumps(v, sort_keys=True, separators=(",", ":"), ensure_ascii=False) if 1.5 not in v else '{"1.5":"x"}')
+
+    def test_bad_values_still_raise_type_error(self):
+        for bad in (float("nan"), float("inf"), -float("inf"), {"a": float("nan")}, object(), {1, 2}, b"x", {(1, 2): 1}):
+            with self.assertRaises(TypeError):
+                T.trace_json(bad)
+
+
+
 if __name__ == "__main__":
     unittest.main()

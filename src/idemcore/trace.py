@@ -31,6 +31,7 @@ from __future__ import annotations
 import base64
 import datetime as _dt
 import hashlib
+import decimal
 import json
 import os
 import secrets
@@ -67,14 +68,72 @@ def _rn(r, name):
 
 
 # ------------------------------------------------------------------ hashing
+def _number_text(x: float) -> str:
+    """A float in the RFC 8785 (ECMAScript) form: shortest round-trip digits, plain notation for
+    exponents from -7 to 20, otherwise 1e-7 or 1e+21; a whole float has no ".0"; -0.0 is 0."""
+    if x != x or x in (float("inf"), float("-inf")):
+        raise ValueError("Out of range float values are not JSON compliant")
+    if x == 0:
+        return "0"
+    sign, digits, exp = decimal.Decimal(repr(abs(x))).as_tuple()
+    ds = "".join(map(str, digits)).rstrip("0") or "0"
+    k = len(ds)
+    n = len(digits) + exp                      # value = 0.ds * 10**n
+    if k <= n <= 21:
+        out = ds + "0" * (n - k)
+    elif 0 < n <= 21:
+        out = ds[:n] + "." + ds[n:]
+    elif -6 < n <= 0:
+        out = "0." + "0" * (-n) + ds
+    else:
+        e = n - 1
+        out = (ds[0] if k == 1 else ds[0] + "." + ds[1:]) + "e" + ("+" if e >= 0 else "-") + str(abs(e))
+    return ("-" if x < 0 else "") + out
+
+
+def _dump(v: Any, sort_keys: bool) -> str:
+    if v is None:
+        return "null"
+    if v is True:
+        return "true"
+    if v is False:
+        return "false"
+    if isinstance(v, str):
+        return json.dumps(v, ensure_ascii=False)
+    if isinstance(v, int):
+        return int.__repr__(v)
+    if isinstance(v, float):
+        return _number_text(v)
+    if isinstance(v, (list, tuple)):
+        return "[" + ",".join(_dump(x, sort_keys) for x in v) + "]"
+    if isinstance(v, dict):
+        items = sorted(v.items(), key=lambda kv: kv[0]) if sort_keys else list(v.items())
+        parts = []
+        for k, x in items:
+            if isinstance(k, str):
+                ks = k
+            elif k is True or k is False or k is None:
+                ks = "true" if k is True else "false" if k is False else "null"
+            elif isinstance(k, int):
+                ks = int.__repr__(k)
+            elif isinstance(k, float):
+                ks = _number_text(k)
+            else:
+                raise TypeError(f"keys must be str, int, float, bool or None, not {type(k).__name__}")
+            parts.append(json.dumps(ks, ensure_ascii=False) + ":" + _dump(x, sort_keys))
+        return "{" + ",".join(parts) + "}"
+    raise TypeError(f"Object of type {type(v).__name__} is not JSON serializable")
+
+
 def trace_json(value: Any, *, sort_keys: bool = True) -> str:
     """JSON text for tool arguments, results and notes: no whitespace, non-ASCII
-    literal, finite floats allowed. Keys are sorted, except for tool results,
+    literal, finite floats allowed, numbers in the RFC 8785 form (the form the JS SDK writes).
+    Keys are sorted, except for tool results,
     which keep the tool's key order so a replayed agent sees exactly the object
     the tool returned. The text is stored as is and hashed as bytes, so
     verification never re-serialises it."""
     try:
-        return json.dumps(value, sort_keys=sort_keys, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+        return _dump(value, sort_keys)
     except (TypeError, ValueError) as e:
         raise TypeError(f"tool arguments and results must be JSON-serialisable: {e}") from None
 
