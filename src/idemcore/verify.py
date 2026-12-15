@@ -660,6 +660,12 @@ def verify_receipt(receipt: Mapping[str, Any], *, keys: KeysLike = None, log_tex
     if log_text is not None:
         levels["L2"] = verify_l2(receipt, log_text)
     if any(v is not None for v in (messages, output_token_ids, output_text)):
-        levels["disclosure"] = verify_disclosure(receipt, messages=messages, salt=salt,
-                                                 output_token_ids=output_token_ids, output_text=output_text)
+        try:
+            if isinstance(salt, str):
+                b64u_decode(salt)
+        except ValueError:
+            levels["disclosure"] = _res("disclosure", ["salt is not base64url"])  # a failed level, as in the JS SDK
+        if "disclosure" not in levels:
+            levels["disclosure"] = verify_disclosure(receipt, messages=messages, salt=salt,
+                                                     output_token_ids=output_token_ids, output_text=output_text)
     return VerificationResult(all(lv.ok for lv in levels.values()), levels)

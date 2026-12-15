@@ -60,3 +60,21 @@ class D2WholeWordScope(unittest.TestCase):
         from idemcore.client import _with_scope_hint as h
         self.assertEqual(h("the chat endpoint is closed", "POST", "/v1/chat/completions"), "the chat endpoint is closed")
         self.assertIn("needs the chat scope", h("chatty", "POST", "/v1/chat/completions"))
+
+
+class F2BadSaltIsAFailedLevel(unittest.TestCase):
+    def test_salt_that_is_not_base64url_gives_a_failed_disclosure_level(self):
+        from idemcore import verify_receipt
+        r = V["receipts"]["hash_only"]
+        res = verify_receipt(r, keys=V["keys"], messages=V["messages"], salt="!!")
+        self.assertFalse(res.ok)
+        self.assertTrue(res.levels["L1"].ok)
+        self.assertEqual((res.levels["disclosure"].ok, res.levels["disclosure"].errors), (False, ["salt is not base64url"]))
+
+    def test_a_good_salt_still_verifies_and_raw_bytes_are_untouched(self):
+        from idemcore import verify_receipt
+        import base64
+        r = V["receipts"]["hash_only"]
+        self.assertTrue(verify_receipt(r, keys=V["keys"], messages=V["messages"], salt=V["salt_b64u"]).ok)
+        raw = base64.urlsafe_b64decode(V["salt_b64u"] + "=" * (-len(V["salt_b64u"]) % 4))
+        self.assertTrue(verify_receipt(r, keys=V["keys"], messages=V["messages"], salt=raw).ok)
