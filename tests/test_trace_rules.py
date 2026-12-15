@@ -67,3 +67,17 @@ class TraceRules(unittest.TestCase):
         plain = copy.deepcopy(self.t)
         plain["steps"][0]["hash"] = "0" * 64
         self.assertFalse(T.verify_trace(plain, check_receipts=False).ok)
+
+    def test_signature_alg_only_ed25519(self):
+        self.assertTrue(T.verify_trace(self.t, check_receipts=False, trusted_signers=[self.key["kid"]]).ok)
+        for alg in ("RS256", "ed25519", "ES256", "", None, 5, "missing"):
+            with self.subTest(alg=alg):
+                x = copy.deepcopy(self.t)
+                if alg == "missing":
+                    del x["signatures"][0]["alg"]
+                else:
+                    x["signatures"][0]["alg"] = alg
+                v = T.verify_trace(x, check_receipts=False)
+                self.assertFalse(v.ok)
+                self.assertTrue(any("alg must be Ed25519" in e for e in v.errors))
+                self.assertEqual(v.signers, [])

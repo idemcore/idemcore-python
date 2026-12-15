@@ -457,6 +457,9 @@ def _verify_trace_core(trace: Mapping[str, Any], *, keys: _verify.KeysLike = Non
     # signatures
     valid: List[str] = []
     for sg in trace.get("signatures") or []:
+        if not isinstance(sg, Mapping) or sg.get("alg") != "Ed25519":
+            errs.append(f"signature {sg.get('kid') if isinstance(sg, Mapping) else None}: alg must be Ed25519")
+            continue
         try:
             raw = _verify.b64u_decode(sg["x"])
             kid = "ed25519:" + hashlib.sha256(raw).hexdigest()[:16]
