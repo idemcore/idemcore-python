@@ -59,6 +59,7 @@ _HEX64 = re.compile(r"^[0-9a-f]{64}$")
 _HEX16 = re.compile(r"^[0-9a-f]{16}$")
 _HEXF = re.compile(r"^[0-9a-fA-F]{1,16}$")
 _ISSUED = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,6})?Z$")
+_KEY_ID = re.compile(r"ed25519:[0-9a-f]{16}")
 _COMMON = {
     "receipt_version": str, "receipt_id": str, "issued_at": str, "tenant_id": str,
     "model_id": str, "weights_hash": str, "engine_build": str,
@@ -547,6 +548,8 @@ def check_format(r: Any) -> List[str]:
         errs.append("output_text_hash must be 64 lowercase hex")
     if not r6 and (not isinstance(r.get(chk), str) or not _HEX16.match(r[chk])):
         errs.append(f"{chk} must be 16 lowercase hex")
+    if not _KEY_ID.fullmatch(r["key_id"]):
+        errs.append("key_id must be ed25519: followed by 16 lowercase hex digits")
     if r["privacy"] not in ("hash_only", "full"):
         errs.append("privacy must be hash_only or full")
     if r["prompt_tokens"] < 1 or r["output_tokens"] < 0:
