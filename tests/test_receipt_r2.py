@@ -25,7 +25,7 @@ V2 = json.loads((HERE / "fixtures" / "vectors_r2.json").read_text(encoding="utf-
 class ReceiptR2(unittest.TestCase):
     def test_versions(self):
         self.assertEqual(RECEIPT_VERSION, "r2")
-        self.assertEqual(RECEIPT_VERSIONS, ("r1", "r2"))
+        self.assertEqual(RECEIPT_VERSIONS, ("r1", "r2", "r6-draft"))
 
     def test_reference_vector_signature(self):
         R = V2["receipt"]

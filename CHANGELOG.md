@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.3
+
+- Offline verification of **r6-draft** receipts (current production chat receipts), matching
+  `@idemcore/sdk` 0.3.3: L1 accepts the r6-draft fields (`log_format`, `log_chain`, optional
+  `request_id` and a non-empty `attachments` list); L2 parses the format v2 log
+  (`FORMAT idemcore-log/v2`), recomputes its CHAIN and checks it against `log_chain` and the
+  position count. New `verify.parse_log_v2`, `chain_v2`, `log_digests_v2`, `R6_DRAFT`, `LOG_V2`.
+  r1 and r2 receipts and their logs verify as before. No receipt format change.
+- Tests: the public r6-draft vectors (base, optional fields, share), a synthetic chat vector with
+  disclosure, and a 40-case tamper battery (every case rejected).
+
 ## 0.3.2
 
 - Auth: `access_token=` (or `IDEMCORE_ACCESS_TOKEN` / `IDEMCORE_TOKEN`), `service_account_key=`, `key_file=`
