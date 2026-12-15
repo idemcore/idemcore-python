@@ -1,0 +1,6 @@
+{
+ "kty": "OKP",
+ "crv": "Ed25519",
+ "x": "eO5_x8yxR2xBy9xZWhdLreeajuA0tGFwgaadg2DQxQQ",
+ "kid": "ed25519:3ecc9f9a4461040d"
+}

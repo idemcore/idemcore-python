@@ -1,0 +1,260 @@
+{
+ "note": "r6-draft tamper battery: every case must be rejected by a full L1 (test key) + L2 (fixture log) verify. Synthetic, public test keys only.",
+ "cases": [
+  {
+   "name": "signature: last two chars changed",
+   "base": "R",
+   "op": "sigflip"
+  },
+  {
+   "name": "signature: truncated",
+   "base": "R",
+   "op": "sigtrunc"
+  },
+  {
+   "name": "signature: not base64url",
+   "base": "R",
+   "set": {
+    "signature": "!!!!"
+   }
+  },
+  {
+   "name": "log_chain: zeroed",
+   "base": "R",
+   "set": {
+    "log_chain": "0000000000000000000000000000000000000000000000000000000000000000"
+   }
+  },
+  {
+   "name": "log_chain: upper-case hex",
+   "base": "R",
+   "op": "upper",
+   "field": "log_chain"
+  },
+  {
+   "name": "weights_hash: upper-case hex",
+   "base": "R",
+   "op": "upper",
+   "field": "weights_hash"
+  },
+  {
+   "name": "weights_hash: changed",
+   "base": "R",
+   "set": {
+    "weights_hash": "1111111111111111111111111111111111111111111111111111111111111111"
+   }
+  },
+  {
+   "name": "prompt_hash: changed",
+   "base": "R",
+   "set": {
+    "prompt_hash": "2222222222222222222222222222222222222222222222222222222222222222"
+   }
+  },
+  {
+   "name": "params_hash: changed",
+   "base": "R",
+   "set": {
+    "params_hash": "3333333333333333333333333333333333333333333333333333333333333333"
+   }
+  },
+  {
+   "name": "output_token_hash: changed",
+   "base": "R",
+   "set": {
+    "output_token_hash": "4444444444444444444444444444444444444444444444444444444444444444"
+   }
+  },
+  {
+   "name": "prompt_tokens: +1",
+   "base": "R",
+   "op": "inc",
+   "field": "prompt_tokens"
+  },
+  {
+   "name": "output_tokens: +1",
+   "base": "R",
+   "op": "inc",
+   "field": "output_tokens"
+  },
+  {
+   "name": "prompt_tokens: 0",
+   "base": "R",
+   "set": {
+    "prompt_tokens": 0
+   }
+  },
+  {
+   "name": "output_tokens: -1",
+   "base": "R",
+   "set": {
+    "output_tokens": -1
+   }
+  },
+  {
+   "name": "model_id: changed",
+   "base": "R",
+   "set": {
+    "model_id": "other"
+   }
+  },
+  {
+   "name": "tenant_id: changed",
+   "base": "R",
+   "set": {
+    "tenant_id": "t_other"
+   }
+  },
+  {
+   "name": "receipt_id: changed",
+   "base": "R",
+   "set": {
+    "receipt_id": "rcpt_other"
+   }
+  },
+  {
+   "name": "issued_at: changed",
+   "base": "R",
+   "set": {
+    "issued_at": "2026-01-01T00:00:00Z"
+   }
+  },
+  {
+   "name": "issued_at: not RFC 3339 Z",
+   "base": "R",
+   "set": {
+    "issued_at": "2026-12-04 10:44:30"
+   }
+  },
+  {
+   "name": "privacy: flipped",
+   "base": "R",
+   "op": "privacyflip"
+  },
+  {
+   "name": "privacy: invalid",
+   "base": "R",
+   "set": {
+    "privacy": "x"
+   }
+  },
+  {
+   "name": "variant: +1",
+   "base": "R",
+   "op": "inc",
+   "field": "variant"
+  },
+  {
+   "name": "variant: fraction",
+   "base": "R",
+   "set": {
+    "variant": 0.5
+   }
+  },
+  {
+   "name": "engine_build: missing",
+   "base": "R",
+   "del": "engine_build"
+  },
+  {
+   "name": "engine_version: changed",
+   "base": "R",
+   "set": {
+    "engine_version": "other"
+   }
+  },
+  {
+   "name": "decoding: changed",
+   "base": "R",
+   "set": {
+    "decoding": "other"
+   }
+  },
+  {
+   "name": "log_ref: changed",
+   "base": "R",
+   "set": {
+    "log_ref": "other"
+   }
+  },
+  {
+   "name": "log_format: r1-public",
+   "base": "R",
+   "set": {
+    "log_format": "idemcore-log/r1-public"
+   }
+  },
+  {
+   "name": "log_format: missing",
+   "base": "R",
+   "del": "log_format"
+  },
+  {
+   "name": "key_id: unknown",
+   "base": "R",
+   "set": {
+    "key_id": "ed25519:0000000000000000"
+   }
+  },
+  {
+   "name": "unknown field",
+   "base": "R",
+   "set": {
+    "extra": 1
+   }
+  },
+  {
+   "name": "chain_digest added",
+   "base": "R",
+   "set": {
+    "chain_digest": "0000000000000000000000000000000000000000000000000000000000000000"
+   }
+  },
+  {
+   "name": "receipt_version: r7",
+   "base": "R",
+   "set": {
+    "receipt_version": "r7"
+   }
+  },
+  {
+   "name": "optional: request_id removed",
+   "base": "RO",
+   "del": "request_id"
+  },
+  {
+   "name": "optional: request_id changed",
+   "base": "RO",
+   "set": {
+    "request_id": "req_other"
+   }
+  },
+  {
+   "name": "optional: attachments edited",
+   "base": "RO",
+   "op": "attedit"
+  },
+  {
+   "name": "optional: attachments removed",
+   "base": "RO",
+   "del": "attachments"
+  },
+  {
+   "name": "optional: attachments empty",
+   "base": "RO",
+   "set": {
+    "attachments": []
+   }
+  },
+  {
+   "name": "log: one digest edited",
+   "base": "R",
+   "log": "digest"
+  },
+  {
+   "name": "log: one line removed",
+   "base": "R",
+   "log": "dropline"
+  }
+ ]
+}

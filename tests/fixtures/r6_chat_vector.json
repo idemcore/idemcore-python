@@ -1,0 +1,51 @@
+{
+ "_note": "Synthetic r6-draft chat receipt (hash_only) with its format v2 log, written with the open verifier (idemcore-verifier format_v2_log) and signed with a throwaway public test key; checked with idemcore-verifier check_receipt. Not a model run. Includes the disclosure data (test salt, messages, output ids and text).",
+ "public_jwk": {
+  "kty": "OKP",
+  "crv": "Ed25519",
+  "x": "fwfB8JPmApRzMyjEGNjj470OMl8WoJicfaLa3MVIY2M",
+  "kid": "ed25519:ac7520d0071e2102"
+ },
+ "receipt": {
+  "receipt_version": "r6-draft",
+  "receipt_id": "rcpt_000000000000000000000056",
+  "issued_at": "2026-12-07T14:00:00.000Z",
+  "tenant_id": "00000000-0000-4000-8000-000000000000",
+  "model_id": "example-model",
+  "weights_hash": "64b91ca7fe644b145a842e1006d9709c2178300072b068ca382399e95536e646",
+  "engine_version": "example-engine-1",
+  "engine_build": "151cb9e20e83955d57791e8ed372897bddf30dfa63c417b835f28cd125f75449",
+  "privacy": "hash_only",
+  "prompt_hash": "f07316a3ecd7bd05379384be03e682f6746404591295c2a82b51b65a79453370",
+  "params_hash": "c3ddb002a082f7c3e84e6689663351263cdee8d5c93207d489b104c5d90f3418",
+  "variant": 0,
+  "decoding": "greedy",
+  "prompt_tokens": 9,
+  "output_tokens": 6,
+  "output_token_hash": "1a14a697f0a05c5860492c087b46ea6acb8388438c1709f580454e59e1a1fc6e",
+  "log_format": "idemcore-log/v2",
+  "log_chain": "6321184dd0b3123ad49c188a7ffa2f2e89c5365322963c2d7f9bf86ed66dbe46",
+  "log_ref": "idemcore://logs/rcpt_000000000000000000000056",
+  "output_text_hash": "2c01c5f3c40525bd65046099a197950d69c1484215dca360a0abdb8ddd4eb9bc",
+  "finish_reason": "stop",
+  "key_id": "ed25519:ac7520d0071e2102",
+  "signature": "hyMrT8q8Z6HanQDV8Pfo0L91oQGvxNTMcbB27glyH1kLAe_SoGOM17NBf_e97cSsT6y431ga29mrkOMFWdmsAg"
+ },
+ "log_text": "FORMAT idemcore-log/v2\n0 0 f8bf0ae43f47873ef4ddad7287e2f0200dd4ab9d28005ff3a320ce517cf79f05 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n0 1 86bbdd2c21342dbe30c30cd6a83e904a7c7e926070218968ea509690d017cad9 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n0 2 b56bbecd89df4bbc8349fa6b3414d3e7c3ed2406a392415e5e1f936d59e6027a e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n0 3 6726669b6fc655c591557aa8c9f988b5bfe126f3510742b502bc3904d37d29b7 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n0 4 66670eee1fce7a1e9dd12b06fc3e0dbb74d8342d5b427cd77b4803d8781f8560 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n0 5 fb794e67ffecba655d8d18673e2668c4d4e09aa2317bea99d8ba3c93d8cd7b97 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n0 6 1249827407bce5443c36d0e8faded736dcb50b7fe237aea97755d79084013e5f e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n0 7 2a5b6416f01caadb128d077c1e1c7aedff1adc1dddf344cb38a9995ba01dfdfe e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n0 8 228348a28892d4e2e73a190069a50b78c257d4b06e31126edca4b2d4d8265232 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n0 9 71d904bd9d828dd09a955c0a07110d9cf7df5491345949d684ea41209e47fd0a e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n0 10 b5fd92e8a6bc7c2a32334ebe51474e342596faa199dfdff07fcf501998a1fbac e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n0 11 ffacd946c4c65178619658a311bdc5a2d340d804e4cd8b2ea36b931aec1b2bf4 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n0 12 4d47c6a5f8db9e46e29c5f9414d3741779324186aaf764aaf5646ba895d7aafe e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n0 13 ecf8fb92bcf779e5c1e6d3d3b34788cad3e06017054cb64b030c8bd980bf4d8b e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n0 14 3da5031a77cd31a7192d8d00c08520abff242d1cb11ff47b2766d5d4579f87a1 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\nCHAIN 6321184dd0b3123ad49c188a7ffa2f2e89c5365322963c2d7f9bf86ed66dbe46\n",
+ "salt_b64u": "AwoRGB8mLTQ7QklQV15lbHN6gYiPlp2kq7K5wMfO1dw",
+ "messages": [
+  {
+   "role": "user",
+   "content": "Name the three primary colours."
+  }
+ ],
+ "output_token_ids": [
+  49,
+  11,
+  22,
+  33,
+  44,
+  198
+ ],
+ "output_text": "Red, yellow and blue."
+}

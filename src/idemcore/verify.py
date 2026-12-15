@@ -1,8 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Local (offline) verification of Idemcore receipts, formats r1 and r2.
+"""Local (offline) verification of Idemcore receipts, formats r1, r2 and r6-draft.
 
 r2 renames three r1 fields (one of them ``seed``→``variant``); the signing domain and
-algorithm are unchanged. Verifiers accept both formats.
+algorithm are unchanged. Verifiers accept both formats. r6-draft (current production
+chat receipts) commits to a format v2 log through ``log_format`` + ``log_chain`` instead of
+``chain_digest`` + the 16-hex chain check; signing is identical. The r6-draft rules match
+``@idemcore/sdk`` 0.3.3 and the open verifier (``idemcore-verifier``, ``receipt_r6.py``).
 
 Levels:
 
@@ -10,8 +13,8 @@ Levels:
   Uses the ``cryptography`` package for Ed25519.
 * ``L2``: the receipt's ``chain_digest`` (SHA-256) recomputed from the answer's public
   token log (``GET /v1/receipts/{id}/log``), and the position count checked. Standard
-  library only. To check a format v2 log (``FORMAT idemcore-log/v2``), use the open
-  ``idemcore-verify`` 0.4.0 or later.
+  library only. For r6-draft receipts, L2 parses the format v2 log
+  (``FORMAT idemcore-log/v2``), recomputes its CHAIN and compares it with ``log_chain``.
 * ``disclosure``: the prompt, output token ids and displayed text checked against the
   salted commitments in the receipt.
 
@@ -34,6 +37,7 @@ __all__ = [
     "RECEIPT_VERSION", "RECEIPT_VERSIONS", "chain_check_field", "receipt_field",
     "canonical_json", "check_format", "verify_l1", "verify_l2", "verify_disclosure",
     "verify_receipt", "parse_public_log", "log_digests", "load_keys",
+    "R6_DRAFT", "LOG_V2", "parse_log_v2", "chain_v2", "log_digests_v2",
 ]
 
 #: Idemcore receipt-signing public keys (public halves only), bundled so receipts
@@ -44,7 +48,10 @@ DEFAULT_TRUSTED_KEYS: List[Dict[str, str]] = [
 ]
 
 RECEIPT_VERSION = "r2"
-RECEIPT_VERSIONS = ("r1", "r2")
+RECEIPT_VERSIONS = ("r1", "r2", "r6-draft")
+#: r6-draft: DRAFT receipt format whose log commitment is ``log_chain`` over a format v2 log.
+R6_DRAFT = "r6-draft"
+LOG_V2 = "idemcore-log/v2"
 SIG_DOMAIN = b"idemcore-receipt/r1\n"
 CHAIN_DOMAIN = b"idemcore/chain/r1\x00"
 _HEX64 = re.compile(r"^[0-9a-f]{64}$")
@@ -65,6 +72,11 @@ _REQUIRED_R1 = dict(_COMMON, seed=int)
 _R1_LEGACY_COUNT = 2
 _OPTIONAL = {"finish_reason": str, "request_id": str, "output_text_hash": str}
 _HASH_FIELDS = ("weights_hash", "prompt_hash", "params_hash", "output_token_hash", "chain_digest")
+# r6-draft (the draft rules are all in this block): no chain_digest / chain_check; adds log_format and log_chain.
+_REQUIRED_R6 = dict({k: v for k, v in _COMMON.items() if k != "chain_digest"},
+                    variant=int, engine_version=str, log_format=str, log_chain=str)
+_HASH_FIELDS_R6 = ("weights_hash", "prompt_hash", "params_hash", "output_token_hash", "log_chain")
+_OPTIONAL_LISTS = ("attachments",)  # r6-draft only: a non-empty list when present
 _SAFE_INT = 2 ** 53 - 1
 
 
@@ -76,7 +88,7 @@ def _r1_legacy(r: Mapping[str, Any]) -> List[str]:
 def chain_check_field(r: Mapping[str, Any]) -> str:
     """Name of the 16-hex chain check field for this receipt's version
     (``chain_check`` in r2; its earlier name in r1)."""
-    if r.get("receipt_version") == "r2":
+    if r.get("receipt_version") in ("r2", R6_DRAFT):
         return "chain_check"
     for k in _r1_legacy(r):
         if isinstance(r.get(k), str) and _HEX16.match(r[k]):
@@ -189,7 +201,7 @@ class LogLine:
 def parse_public_log(text: str):
     """Parse a public token log (``idemcore-log/r1-public``: ``pi j h hc`` per line, and
     an optional 16-hex ``ALL`` line). Returns ``(lines, all_value_or_None)``. Format v2
-    logs (``FORMAT idemcore-log/v2``) are checked by ``idemcore-verify`` 0.4.0 or later."""
+    logs (``FORMAT idemcore-log/v2``) are parsed by :func:`parse_log_v2`."""
     lines: List[LogLine] = []
     all_v: Optional[str] = None
     for n, raw in enumerate(text.splitlines(), 1):
@@ -198,8 +210,8 @@ def parse_public_log(text: str):
             continue
         f = s.split()
         if f[0] == "FORMAT":
-            raise ValueError("format v2 log: check it with idemcore-verify 0.4.0 or later "
-                             "(this receipt format commits to the earlier log format)")
+            raise ValueError("format v2 log: this receipt format commits to the earlier log format; "
+                             "format v2 logs go with r6-draft receipts")
         if f[0] == "ALL":
             if len(f) != 2 or not _HEXF.match(f[1]):
                 raise ValueError(f"log line {n}: malformed ALL line")
@@ -228,6 +240,102 @@ def chain_digest(lines: Iterable[LogLine]) -> str:
 def log_digests(text: str) -> Dict[str, Any]:
     lines, all_v = parse_public_log(text)
     return {"positions": len(lines), "chain_digest": chain_digest(lines), "all_line": all_v}
+
+
+# ---- Log format v2 (idemcore-log/v2), as specified by the open verifier (SPEC.md in idemcore-verifier)
+_DEC = re.compile(r"^(0|[1-9][0-9]*)$")
+
+
+def parse_log_v2(text: str) -> Dict[str, Any]:
+    """Parse a single-stream format v2 log. Mirrors the open verifier and ``@idemcore/sdk``:
+    canonical lines, one FORMAT line first, one CHAIN line, no duplicate ``(pi, j)``.
+    Returns ``{"lines": [(pi, j, h, hc), ...], "chain": str|None, "errors": [...]}``."""
+    errors: List[str] = []
+    lines: List[tuple] = []
+    seen = set()
+    chain: Optional[str] = None
+    fmt = False
+    for i, raw in enumerate(text.split("\n")):
+        n = i + 1
+        if raw.endswith("\r"):
+            errors.append(f"line {n}: CRLF line ending (lines end in LF)")
+            raw = raw[:-1]
+        if raw == "" or raw.startswith("#"):
+            continue
+        if raw != raw.strip() or "  " in raw or "\t" in raw:
+            errors.append(f"line {n}: not in canonical form (single spaces, no leading/trailing space)")
+        f = raw.split()
+        if not f:  # whitespace-only line (already reported as not canonical)
+            if not fmt and not lines:
+                errors.append("not a format v2 log (no 'FORMAT idemcore-log/v2' line)")
+                fmt = True
+            continue
+        if f[0] == "FORMAT":
+            if fmt:
+                errors.append(f"line {n}: second FORMAT line")
+            elif lines:
+                errors.append(f"line {n}: FORMAT line after position lines")
+            elif len(f) != 2 or f[1] != LOG_V2:
+                errors.append(f"line {n}: unsupported format {' '.join(f[1:])}")
+            fmt = True
+            continue
+        if not fmt and not lines:
+            errors.append("not a format v2 log (no 'FORMAT idemcore-log/v2' line)")
+            fmt = True
+        if f[0] == "CHAIN":
+            if chain is not None:
+                errors.append(f"line {n}: second CHAIN line")
+            elif len(f) != 2 or not _HEX64.match(f[1]):
+                errors.append(f"line {n}: malformed CHAIN line")
+            else:
+                chain = f[1]
+            continue
+        if f[0] in ("ALL", "SEAL"):
+            errors.append(f"line {n}: {f[0]} lines are not valid in a format v2 log")
+            continue
+        if not ("0" <= f[0][0] <= "9"):
+            continue  # reserved keyword line
+        if chain is not None:
+            errors.append(f"line {n}: position line after CHAIN")
+        if len(f) != 4:
+            errors.append(f"line {n}: expected 4 fields '<pi> <j> <h> <hc>', got {len(f)}")
+            continue
+        if not _DEC.match(f[0]) or not _DEC.match(f[1]):
+            errors.append(f"line {n}: pi and j must be decimal without leading zeros")
+            continue
+        if not _HEX64.match(f[2]) or not _HEX64.match(f[3]):
+            errors.append(f"line {n}: h and hc must be 64 lowercase hex digits")
+            continue
+        key = (int(f[0]), int(f[1]))
+        if key in seen:
+            errors.append(f"line {n}: duplicate position (pi {f[0]}, j {f[1]})")
+        seen.add(key)
+        lines.append((int(f[0]), int(f[1]), f[2], f[3]))
+    if not fmt:
+        errors.append("not a format v2 log (no 'FORMAT idemcore-log/v2' line)")
+    if chain is None:
+        errors.append("no CHAIN line")
+    return {"lines": lines, "chain": chain, "errors": errors}
+
+
+def chain_v2(lines: Iterable[tuple]) -> str:
+    """CHAIN of a format v2 log: SHA-256("idemcore-log/v2\n" || L1 || ... || Ln), Li the canonical
+    position lines with their LF."""
+    body = LOG_V2 + "\n" + "".join(f"{pi} {j} {h} {hc}\n" for pi, j, h, hc in lines)
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()
+
+
+def log_digests_v2(text: str) -> Dict[str, Any]:
+    """Parse a format v2 log and recompute its CHAIN. ``errors`` holds parse errors and a CHAIN
+    line that disagrees with the recomputed value."""
+    p = parse_log_v2(text)
+    errors = list(p["errors"])
+    chain = chain_v2(p["lines"])
+    if p["chain"] is not None and p["chain"] != chain:
+        errors.append(f"CHAIN mismatch: file says {p['chain']}, recomputed {chain}")
+    if not p["lines"]:
+        errors.append("no position lines")
+    return {"positions": len(p["lines"]), "chain": chain, "claimed_chain": p["chain"], "errors": errors}
 
 
 # ------------------------------------------------------------------ keys
@@ -303,7 +411,8 @@ def check_format(r: Any) -> List[str]:
         return ["receipt is not an object"]
     if r.get("receipt_version") not in RECEIPT_VERSIONS:
         return [f"unsupported receipt_version {r.get('receipt_version')}"]
-    required = _REQUIRED_R2 if r["receipt_version"] == "r2" else _REQUIRED_R1
+    r6 = r["receipt_version"] == R6_DRAFT
+    required = _REQUIRED_R6 if r6 else _REQUIRED_R2 if r["receipt_version"] == "r2" else _REQUIRED_R1
     chk = chain_check_field(r)
     errs: List[str] = []
     for k, t in required.items():
@@ -311,7 +420,7 @@ def check_format(r: Any) -> List[str]:
             errs.append(f"missing field {k}")
         elif not isinstance(r[k], t) or isinstance(r[k], bool):
             errs.append(f"field {k} must be {t.__name__}")
-    extra = [k for k in r if k not in required and k not in _OPTIONAL]
+    extra = [k for k in r if k not in required and k not in _OPTIONAL and not (r6 and k in _OPTIONAL_LISTS)]
     if r["receipt_version"] == "r1":
         strs = [k for k in extra if isinstance(r[k], str)]
         for k in extra:
@@ -327,12 +436,20 @@ def check_format(r: Any) -> List[str]:
             errs.append(f"field {k} must be {t.__name__}")
     if errs:
         return errs
-    for k in _HASH_FIELDS:
+    if r6:
+        for k in _OPTIONAL_LISTS:
+            if k in r and (not isinstance(r[k], list) or not r[k]):
+                errs.append(f"field {k} must be a non-empty list")
+        if errs:
+            return errs
+    for k in (_HASH_FIELDS_R6 if r6 else _HASH_FIELDS):
         if not _HEX64.match(r[k]):
             errs.append(f"{k} must be 64 lowercase hex")
+    if r6 and r["log_format"] != LOG_V2:
+        errs.append(f"log_format must be {LOG_V2}")
     if "output_text_hash" in r and not _HEX64.match(r["output_text_hash"]):
         errs.append("output_text_hash must be 64 lowercase hex")
-    if not isinstance(r.get(chk), str) or not _HEX16.match(r[chk]):
+    if not r6 and (not isinstance(r.get(chk), str) or not _HEX16.match(r[chk])):
         errs.append(f"{chk} must be 16 lowercase hex")
     if r["privacy"] not in ("hash_only", "full"):
         errs.append("privacy must be hash_only or full")
@@ -368,7 +485,23 @@ def verify_l1(receipt: Any, keys: KeysLike = None) -> LevelResult:
     return _res("L1", [], key_id=pk.key_id, key_source=pk.source)
 
 
+def _verify_l2_v2(receipt: Mapping[str, Any], log_text: str) -> LevelResult:
+    fmt = check_format(dict(receipt))
+    if fmt:
+        return _res("L2", fmt)
+    d = log_digests_v2(log_text)
+    errs = list(d["errors"])
+    if d["chain"] != receipt.get("log_chain"):
+        errs.append(f"log_chain mismatch: receipt {receipt.get('log_chain')}, log {d['chain']}")
+    want = int(receipt["prompt_tokens"]) + int(receipt["output_tokens"])
+    if d["positions"] != want:
+        errs.append(f"log covers {d['positions']} positions, receipt says {want}")
+    return _res("L2", errs, positions=d["positions"], checked=["log_chain", "positions"])
+
+
 def verify_l2(receipt: Mapping[str, Any], log_text: str) -> LevelResult:
+    if receipt.get("receipt_version") == R6_DRAFT:
+        return _verify_l2_v2(receipt, log_text)
     try:
         d = log_digests(log_text)
     except ValueError as e:

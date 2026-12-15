@@ -8,7 +8,7 @@ with a signed receipt, and this package can check that receipt on your own machi
 * Verify receipts locally: Ed25519 signature (L1), token-log chain (L2), and your
   prompt / answer against the receipt's salted commitments (disclosure).
 * Server-side checks: remote verify, replay on an independent build (L3), audit export.
-* Sync and asyncio clients. Python 3.9+. Dependency: `cryptography`. To check format v2 logs, use the open verifier `idemcore-verify` (0.4.0 or later).
+* Sync and asyncio clients. Python 3.9+. Dependency: `cryptography`. Since 0.3.3, offline verification covers r6-draft receipts (current production chat receipts) and their format v2 logs, the same rules as `@idemcore/sdk` 0.3.3.
 
 Decoding is greedy: **temperature is fixed at 0** (and `n` at 1). Sending any other
 temperature raises `InvalidRequestError` before a request is made.
@@ -104,9 +104,9 @@ receipt = client.get_receipt("rcpt_...")             # GET /v1/receipts/{id}
 log = client.get_receipt_log("rcpt_...")             # GET /v1/receipts/{id}/log
 print(log.log_format)                                # idemcore-log/r1-public
 # get_receipt_log has no log_format parameter; it returns the log the API
-# serves by default (r1-public). To fetch a format v2 log, call
-# GET /v1/receipts/{id}/log?log_format=v2 yourself and check it with
-# idemcore-verify 0.4.0 or later.
+# serves by default. A format v2 log text (FORMAT idemcore-log/v2, the log an
+# r6-draft receipt commits to) is checked offline with
+# idemcore.verify_receipt(receipt, log_text=...) since 0.3.3.
 
 client.verify_remote(r.receipt, messages=r.messages, salt=r.salt,
                      output_token_ids=r.output_token_ids)   # POST /v1/receipts/verify
