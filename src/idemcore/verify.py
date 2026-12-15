@@ -580,6 +580,19 @@ def check_format(r: Any) -> List[str]:
                 errs.append(f"field {k} must be a non-empty list")
         if errs:
             return errs
+        for i, it in enumerate(r.get("attachments") or []):
+            at = f"attachments[{i}]"
+            if not isinstance(it, dict):
+                errs.append(at + " must be an object")
+            elif set(it) != {"name", "sha256"}:
+                errs.append(at + " must hold exactly name and sha256")
+            else:
+                if not isinstance(it["name"], str):
+                    errs.append(at + ".name must be a string")
+                if not isinstance(it["sha256"], str) or not re.fullmatch(r"[0-9a-f]{64}", it["sha256"]):
+                    errs.append(at + ".sha256 must be 64 lowercase hex")
+        if errs:
+            return errs
     for k in (_HASH_FIELDS_R6 if r6 else _HASH_FIELDS):
         if not _HEX64.match(r[k]):
             errs.append(f"{k} must be 64 lowercase hex")

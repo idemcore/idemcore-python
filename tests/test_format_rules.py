@@ -123,3 +123,29 @@ class LogTextRules(unittest.TestCase):
         self.assertTrue(any(e.startswith("line 2: non-ASCII") for e in v.log_digests_v2(logtext("# caf\u00e9\n"))["errors"]))
         self.assertIn("file must end with LF", v.log_digests_v2(logtext()[:-1])["errors"])
         self.assertNotIn("file must end with LF", v.log_digests_v2("")["errors"])
+
+
+class Attachments(unittest.TestCase):
+    def test_items_hold_exactly_name_and_sha256(self):
+        r = BASES["r6-draft"]
+        item = {"name": "example.txt", "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}
+
+        def with_a(a):
+            return dict(r, attachments=a)
+        self.assertEqual(v.check_format(with_a([item])), [])
+        self.assertEqual(v.check_format(with_a([item, {"name": "", "sha256": "0" * 64}])), [])
+        self.assertEqual(v.check_format(OPT), [])
+        bad = {"extra": dict(item, size=3), "missing name": {"sha256": item["sha256"]}, "missing sha256": {"name": "x"}, "name number": {"name": 5, "sha256": item["sha256"]},
+               "name null": {"name": None, "sha256": item["sha256"]}, "sha256 short": {"name": "x", "sha256": "ab"},
+               "sha256 uppercase": {"name": "x", "sha256": item["sha256"].upper()}, "sha256 number": {"name": "x", "sha256": 5},
+               "sha256 long": {"name": "x", "sha256": item["sha256"] + "0"}, "sha256 newline": {"name": "x", "sha256": item["sha256"][:63] + "\n"}, "empty": {}}
+        for name, it in bad.items():
+            with self.subTest(name):
+                self.assertTrue(v.check_format(with_a([it])))
+        for it in (5, "x", None, [item], True):
+            with self.subTest(repr(it)):
+                self.assertTrue(v.check_format(with_a([it])))
+        self.assertTrue(any(e.startswith("attachments[1]") for e in v.check_format(with_a([item, dict(item, size=1)]))))
+        self.assertTrue(v.check_format(with_a([])))
+        for ver in ("r1", "r2"):
+            self.assertTrue(any(e.startswith("unknown field") for e in v.check_format(dict(BASES[ver], attachments=[item]))))
