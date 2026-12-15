@@ -96,3 +96,30 @@ class FormatRules(unittest.TestCase):
                 self.assertEqual(v.check_format(dict(r, issued_at=t)), [], (ver, t))
             self.assertTrue(any(e.startswith("issued_at must be") for e in v.check_format(dict(r, issued_at="2026-12-04 10:00:00Z"))))
         self.for_all(f)
+
+
+H64, HC64 = "a" * 64, "b" * 64
+
+
+def logtext(extra="", tail=""):
+    return "FORMAT idemcore-log/v2\n" + extra + f"0 0 {H64} {HC64}\nCHAIN " + v.chain_v2([(0, 0, H64, HC64)]) + "\n" + tail
+
+
+class LogTextRules(unittest.TestCase):
+    def test_log_v2_text_rules(self):
+        self.assertEqual(v.log_digests_v2(logtext())["errors"], [])
+        self.assertEqual(v.log_digests_v2(logtext("# plain printable ASCII ~ !\"#$%&'()*+,-./:;<=>?@[\\]^_{|}\n"))["errors"], [])
+        cases = {
+            "NUL in a comment": logtext("# a\x00b\n"), "DEL in a comment": logtext("# a\x7fb\n"), "control character in a comment": logtext("# a\x01b\n"),
+            "ESC in a comment": logtext("# a\x1bb\n"), "tab in a comment": logtext("# a\tb\n"), "non-ASCII in a comment": logtext("# caf\u00e9\n"),
+            "non-ASCII in a keyword line": logtext("NOTE caf\u00e9\n"), "byte order mark": "\ufeff" + logtext(), "emoji": logtext("# \U0001F600\n"),
+            "lone surrogate": logtext("# \ud800\n"), "no final LF": logtext()[:-1], "CR in the middle": logtext("# a\rb\n"), "no final LF after a comment": logtext() + "# end",
+        }
+        for name, t in cases.items():
+            with self.subTest(name):
+                self.assertTrue(v.log_digests_v2(t)["errors"])
+                self.assertTrue(v.parse_log_v2(t)["errors"])
+        self.assertTrue(any(e.startswith("line 2: control character") for e in v.log_digests_v2(logtext("# a\x00b\n"))["errors"]))
+        self.assertTrue(any(e.startswith("line 2: non-ASCII") for e in v.log_digests_v2(logtext("# caf\u00e9\n"))["errors"]))
+        self.assertIn("file must end with LF", v.log_digests_v2(logtext()[:-1])["errors"])
+        self.assertNotIn("file must end with LF", v.log_digests_v2("")["errors"])

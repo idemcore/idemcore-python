@@ -276,8 +276,29 @@ def parse_log_v2(text: str) -> Dict[str, Any]:
     chain: Optional[str] = None
     fmt = False
     parts = text.split("\n")
+    # Text rules (characters of the file): ASCII only, no control character (NUL, DEL, other), CR only as part of a CRLF end (reported below), and a final LF.
+    if text and not text.endswith("\n"):
+        errors.append("file must end with LF")
     for i, raw in enumerate(parts):
         n = i + 1
+        ctl = hi = cr = False
+        for k, ch in enumerate(raw):
+            c = ord(ch)
+            if c == 13:
+                if k != len(raw) - 1:
+                    cr = True
+            elif c < 0x20 or c == 0x7F:
+                ctl = True
+            elif c > 0x7F:
+                hi = True
+        if ctl:
+            errors.append(f"line {n}: control character (NUL, DEL or other non-printable)")
+        if hi:
+            errors.append(f"line {n}: non-ASCII character")
+        if cr:
+            errors.append(f"line {n}: CR inside the line (lines end in LF)")
+        if ctl or hi or cr:
+            continue  # no further diagnostics on a line that breaks the text rules (the SDKs then give the same list)
         if raw.endswith("\r"):
             errors.append(f"line {n}: CRLF line ending (lines end in LF)")
             raw = raw[:-1]
