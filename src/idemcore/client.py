@@ -91,6 +91,8 @@ def _needed_scope(method: str, path: str) -> Optional[str]:
         return "receipts:verify"
     if method == "GET" and p.startswith("/v1/receipts/"):
         return "receipts:read"
+    if method == "POST" and p.startswith("/v1/chat/completions"):
+        return "chat"
     return None
 
 
