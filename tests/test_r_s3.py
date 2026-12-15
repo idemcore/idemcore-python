@@ -104,3 +104,15 @@ class F5ChatWithoutReceipt(_Base):
     def test_an_answer_with_a_receipt_is_unchanged(self):
         r = self.c.chat("hi")
         self.assertTrue(r.receipt_id.startswith("rcpt_"))
+
+
+class F9ConnectionErrorType(unittest.TestCase):
+    def test_connection_failure_has_type_connection_error(self):
+        c = Idemcore(KEY, base_url="http://127.0.0.1:9/v1", max_retries=0)
+        with self.assertRaises(idemcore.APIConnectionError) as cm:
+            c.models()
+        self.assertEqual((cm.exception.type, cm.exception.status), ("connection_error", None))
+
+    def test_type_can_still_be_given(self):
+        self.assertEqual(idemcore.APIConnectionError("x", type="t").type, "t")
+        self.assertEqual(idemcore.APIConnectionError("x").type, "connection_error")

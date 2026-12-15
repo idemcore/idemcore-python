@@ -21,7 +21,11 @@ class IdemcoreError(Exception):
 
 
 class APIConnectionError(IdemcoreError):
-    """The request did not reach the API or the connection broke."""
+    """The request did not reach the API or the connection broke. The type is "connection_error"."""
+
+    def __init__(self, message: str, *, type: str = "connection_error", status: Optional[int] = None,
+                 headers: Optional[Mapping[str, str]] = None):
+        super().__init__(message, type=type, status=status, headers=headers)
 
 
 class InvalidRequestError(IdemcoreError):
