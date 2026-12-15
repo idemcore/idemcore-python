@@ -126,6 +126,18 @@ class ClientTests(unittest.TestCase):
         with self.assertRaises(ServiceUnavailableError):
             self.c.models()
 
+    def test_scope_error_names_the_needed_scope(self):
+        st = self.api.state
+        st.fail_next = [(403, "permission_error", {})]
+        with self.assertRaises(idemcore.PermissionDeniedError) as cm:
+            self.c.get_receipt("rcpt_" + "a" * 24)
+        self.assertEqual(cm.exception.status, 403)
+        self.assertIn("receipts:read", cm.exception.message)
+        st.fail_next = [(403, "permission_error", {})]
+        with self.assertRaises(idemcore.PermissionDeniedError) as cm:
+            self.c.audit_export()
+        self.assertIn("audit:export", cm.exception.message)
+
     def test_stream(self):
         with self.c.chat_stream(V["messages"]) as s:
             parts = [ch.delta for ch in s]
