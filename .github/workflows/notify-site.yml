@@ -1,0 +1,49 @@
+# Tells idemcore.net about a published release so it appears in System updates (automatically, after a lint).
+# Transport: a per-repo deploy key (secret SITE_INBOX_KEY) that can only write to idemcore/idemcore-site. No secret = this workflow does nothing.
+# The release is described ONLY by explicit public fields: the release name (EN title) plus these lines in the release body:
+#   Title-VI: <Vietnamese title>
+#   Note-EN: <one short public sentence>
+#   Note-VI: <một câu công khai ngắn>
+# If a line is missing, no entry is sent.
+name: notify-site
+on:
+  release:
+    types: [published]
+permissions:
+  contents: read
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    env:
+      SITE_INBOX_KEY: ${{ secrets.SITE_INBOX_KEY }}
+      REPO: ${{ github.repository }}
+      TAG: ${{ github.event.release.tag_name }}
+      NAME: ${{ github.event.release.name }}
+      BODY: ${{ github.event.release.body }}
+      URL: ${{ github.event.release.html_url }}
+      PUBLISHED: ${{ github.event.release.published_at }}
+    steps:
+      - name: Build the event
+        id: ev
+        run: |
+          if [ -z "$SITE_INBOX_KEY" ]; then echo "SITE_INBOX_KEY is not set: nothing to do"; echo "send=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          line() { printf '%s\n' "$BODY" | sed -n "s/^$1: *//p" | head -n1 | tr -d '\r'; }
+          tv="$(line Title-VI)"; ne="$(line Note-EN)"; nv="$(line Note-VI)"
+          if [ -z "$NAME" ] || [ -z "$tv" ] || [ -z "$ne" ] || [ -z "$nv" ]; then
+            echo "::notice::release has no Title-VI/Note-EN/Note-VI lines: no site entry sent"; echo "send=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          jq -n --arg repo "$REPO" --arg v "$TAG" --arg te "$NAME" --arg tv "$tv" --arg ne "$ne" --arg nv "$nv" --arg url "$URL" --arg at "$PUBLISHED" \
+            '{event_type:"release-published",client_payload:{source_repo:$repo,version:$v,title_en:$te,title_vi:$tv,note_en:$ne,note_vi:$nv,url:$url,published_at:$at}}' > "$RUNNER_TEMP/event.json"
+          echo "send=true" >> "$GITHUB_OUTPUT"
+      - name: Push the event to the site inbox branch
+        if: steps.ev.outputs.send == 'true'
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$SITE_INBOX_KEY" > ~/.ssh/site_inbox && chmod 600 ~/.ssh/site_inbox
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/site_inbox -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+          repo="$(printf '%s' "$GITHUB_REPOSITORY" | sed 's#^.*/##')"
+          d="$(mktemp -d)"; cp "$RUNNER_TEMP/event.json" "$d/event.json"; cd "$d"
+          git init -q && git config user.name "idemcore-notify" && git config user.email "notify@users.noreply.github.com"
+          git add event.json && git commit -qm "changelog event"
+          git push -q git@github.com:idemcore/idemcore-site.git "HEAD:refs/heads/changelog-inbox/$repo-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          rm -f ~/.ssh/site_inbox
