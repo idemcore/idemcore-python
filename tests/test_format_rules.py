@@ -149,3 +149,22 @@ class Attachments(unittest.TestCase):
         self.assertTrue(v.check_format(with_a([])))
         for ver in ("r1", "r2"):
             self.assertTrue(any(e.startswith("unknown field") for e in v.check_format(dict(BASES[ver], attachments=[item]))))
+
+
+class KeySetWarnings(unittest.TestCase):
+    def test_t7_empty_key_set(self):
+        for empty in ({"keys": []}, []):
+            ks = v.load_keys(empty)
+            self.assertEqual(ks, [])
+            self.assertEqual([w.split(":")[0] for w in v.key_set_warnings(ks)], ["T-7"])
+            self.assertNotIn("ed25519", " ".join(v.key_set_warnings(ks)))
+        good = v.load_keys({"keys": V["keys"]})
+        self.assertTrue(good)
+        self.assertEqual(v.key_set_warnings(good), [])
+        x = V["keys"][0]["x"]
+        spelled = {k: val for k, val in V["keys"][0].items() if k != "kid"}
+        spelled["x"] = x[:-1] + ALPHA[ALPHA.index(x[-1]) ^ 1]
+        w = v.key_set_warnings(v.load_keys({"keys": [spelled]}))
+        self.assertTrue(len(w) <= 1 and all(s.startswith("T-6") for s in w))
+        self.assertRaises((ValueError, KeyError, TypeError), v.load_keys, {"keys": "x"})
+        self.assertRaises((ValueError, KeyError, TypeError, AttributeError), v.load_keys, {})

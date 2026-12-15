@@ -39,7 +39,7 @@ __all__ = [
     "canonical_json", "check_format", "verify_l1", "verify_l2", "verify_disclosure",
     "verify_receipt", "parse_public_log", "log_digests", "load_keys",
     "R6_DRAFT", "LOG_V2", "parse_log_v2", "chain_v2", "log_digests_v2",
-    "format_warnings", "receipt_text_warnings",
+    "format_warnings", "receipt_text_warnings", "key_set_warnings",
 ]
 
 #: Idemcore receipt-signing public keys (public halves only), bundled so receipts
@@ -440,6 +440,17 @@ def load_keys(keys: KeysLike = None, source: str = "custom") -> List[TrustedKey]
     if isinstance(keys, Mapping):
         keys = keys["keys"] if isinstance(keys.get("keys"), list) else [keys]
     return [k if isinstance(k, TrustedKey) else TrustedKey.from_jwk(k, source) for k in keys]
+
+
+def key_set_warnings(keys: Sequence[TrustedKey]) -> List[str]:
+    """Transition-profile warnings of a loaded key set: T-7 when it holds no key, then the warning of each key
+    (T-6: a key value that is not canonical base64url)."""
+    out: List[str] = []
+    if len(keys) == 0:
+        out.append("T-7: the key set has no key (rejected from 1.0.0)")
+    for k in keys:
+        out.extend(k.warnings)
+    return out
 
 
 # ------------------------------------------------------------------ results
