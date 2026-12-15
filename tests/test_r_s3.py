@@ -43,3 +43,20 @@ class D1ChatScope(_Base):
         with self.assertRaises(idemcore.PermissionDeniedError) as cm:
             self.c.models()
         self.assertNotIn("scope", cm.exception.message)
+
+
+class D2WholeWordScope(unittest.TestCase):
+    def test_whole_token_counts_as_naming_the_scope(self):
+        from idemcore.client import _with_scope_hint as h
+        for m in ("forbidden (needs receipts:read)", "needs receipts:read", "receipts:read", "scope receipts:read, please", "x receipts:read; y"):
+            self.assertEqual(h(m, "GET", "/v1/receipts/rcpt_x"), m, m)
+
+    def test_a_longer_token_does_not_count(self):
+        from idemcore.client import _with_scope_hint as h
+        for m in ("needs receipts:read:all", "needs xreceipts:read", "receipts:read_only", "receipts:read-all", "receipts:read.v2", "receipts:readx", "audit:export"):
+            self.assertIn("needs the receipts:read scope", h(m, "GET", "/v1/receipts/rcpt_x"), m)
+
+    def test_prose_word_may_count(self):
+        from idemcore.client import _with_scope_hint as h
+        self.assertEqual(h("the chat endpoint is closed", "POST", "/v1/chat/completions"), "the chat endpoint is closed")
+        self.assertIn("needs the chat scope", h("chatty", "POST", "/v1/chat/completions"))

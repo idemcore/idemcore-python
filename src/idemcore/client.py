@@ -96,9 +96,14 @@ def _needed_scope(method: str, path: str) -> Optional[str]:
     return None
 
 
+def _names_scope(message: str, scope: str) -> bool:
+    """True when the scope appears as a whole token: no letter, digit, "_", ":", "." or "-" next to it."""
+    return re.search("(?<![A-Za-z0-9_:.-])" + re.escape(scope) + "(?![A-Za-z0-9_:.-])", message) is not None
+
+
 def _with_scope_hint(message: str, method: str, path: str) -> str:
     scope = _needed_scope(method, path)
-    if not scope or scope in message:
+    if not scope or _names_scope(message, scope):
         return message
     return f"{message} (this endpoint needs the {scope} scope; create or sign in with a key or token that has it)"
 
