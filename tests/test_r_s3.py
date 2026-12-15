@@ -116,3 +116,15 @@ class F9ConnectionErrorType(unittest.TestCase):
     def test_type_can_still_be_given(self):
         self.assertEqual(idemcore.APIConnectionError("x", type="t").type, "t")
         self.assertEqual(idemcore.APIConnectionError("x").type, "connection_error")
+
+
+class F12ReplayBuildPassThrough(_Base):
+    def test_an_unknown_build_value_is_sent(self):
+        self.c.replay("rcpt_" + "a" * 24, build="other")
+        self.assertEqual(self.last()["body"]["build"], "other")
+
+    def test_known_values_and_no_build_are_unchanged(self):
+        self.c.replay("rcpt_" + "a" * 24, build="alt")
+        self.assertEqual(self.last()["body"]["build"], "alt")
+        self.c.replay("rcpt_" + "a" * 24)
+        self.assertNotIn("build", self.last()["body"])

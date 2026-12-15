@@ -453,10 +453,8 @@ class Idemcore:
             body["salt"] = salt
         if output_token_ids is not None:
             body["output_token_ids"] = list(output_token_ids)
-        if build is not None:
-            if build not in ("main", "alt"):
-                raise InvalidRequestError("build must be 'main' or 'alt'", type="invalid_request_error")
-            body["build"] = build
+        if build:
+            body["build"] = build  # not checked here; the server names the valid values (as in the JS SDK)
         return self._request("POST", "/v1/receipts/replay", body=body)[0]
 
     def replay_result(self, result: ChatResult, *, build: Optional[str] = None) -> Dict[str, Any]:
