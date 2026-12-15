@@ -128,3 +128,32 @@ class F12ReplayBuildPassThrough(_Base):
         self.assertEqual(self.last()["body"]["build"], "alt")
         self.c.replay("rcpt_" + "a" * 24)
         self.assertNotIn("build", self.last()["body"])
+
+
+class F10PrivateKeyMaterial(unittest.TestCase):
+    def _synthetic(self):
+        import base64
+        b = lambda n: base64.urlsafe_b64encode(os.urandom(n)).rstrip(b"=").decode()
+        return {"kty": "OKP", "crv": "Ed25519", "x": b(32)}, b(32)  # random bytes made here; not a usable key pair
+
+    def test_a_key_object_with_a_private_component_is_refused_and_the_error_has_no_key_material(self):
+        from idemcore import verify as v
+        pub, d = self._synthetic()
+        for member in ("d", "p", "q", "dp", "dq", "qi", "oth", "k"):
+            jwk = dict(pub, **{member: d})
+            for call in (lambda: v.TrustedKey.from_jwk(jwk), lambda: v.load_keys(jwk), lambda: v.load_keys([jwk]), lambda: v.load_keys({"keys": [jwk]})):
+                with self.assertRaises(ValueError) as cm:
+                    call()
+                self.assertIn("private component", str(cm.exception))
+                self.assertNotIn(d, str(cm.exception))
+                self.assertNotIn(pub["x"], str(cm.exception))
+
+    def test_verify_receipt_with_such_a_key_raises(self):
+        from idemcore import verify_receipt
+        pub, d = self._synthetic()
+        with self.assertRaises(ValueError):
+            verify_receipt(V["receipts"]["hash_only"], keys=[dict(pub, d=d)])
+
+    def test_public_keys_still_load(self):
+        from idemcore import verify as v
+        self.assertEqual(len(v.load_keys(V["keys"])), len(V["keys"]))

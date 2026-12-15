@@ -349,6 +349,10 @@ def log_digests_v2(text: str) -> Dict[str, Any]:
 
 
 # ------------------------------------------------------------------ keys
+#: JWK members that hold private or secret key material (OKP and EC "d", RSA "d p q dp dq qi oth", symmetric "k")
+_PRIVATE_JWK_MEMBERS = ("d", "p", "q", "dp", "dq", "qi", "oth", "k")
+
+
 @dataclass(frozen=True)
 class TrustedKey:
     key_id: str
@@ -359,6 +363,9 @@ class TrustedKey:
 
     @classmethod
     def from_jwk(cls, jwk: Mapping[str, Any], source: str = "custom") -> "TrustedKey":
+        # A trusted-key list holds public keys. Refuse a key object that carries a private component, and never put its content in the message.
+        if isinstance(jwk, Mapping) and any(m in jwk for m in _PRIVATE_JWK_MEMBERS):
+            raise ValueError("key object carries a private component; load the public key instead")
         if jwk.get("kty") != "OKP" or jwk.get("crv") != "Ed25519" or not isinstance(jwk.get("x"), str):
             raise ValueError("not an Ed25519 public JWK")
         raw = b64u_decode(jwk["x"])
