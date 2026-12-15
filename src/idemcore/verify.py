@@ -24,6 +24,7 @@ see :meth:`idemcore.Idemcore.replay`.
 from __future__ import annotations
 
 import base64
+import datetime
 import hashlib
 import json
 import re
@@ -60,6 +61,7 @@ _HEX16 = re.compile(r"^[0-9a-f]{16}$")
 _HEXF = re.compile(r"^[0-9a-fA-F]{1,16}$")
 _ISSUED = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,6})?Z$")
 _KEY_ID = re.compile(r"ed25519:[0-9a-f]{16}")
+_ISSUED_PARTS = re.compile(r"(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)(?:\.\d{1,6})?Z", re.ASCII)
 _SIGNATURE = re.compile(r"[A-Za-z0-9_-]{86}")  # Ed25519 signature: 64 bytes, base64url without padding
 _COMMON = {
     "receipt_version": str, "receipt_id": str, "issued_at": str, "tenant_id": str,
@@ -124,6 +126,19 @@ def b64u_decode(s: str) -> bytes:
     if not isinstance(s, str) or not re.match(r"^[A-Za-z0-9_-]*$", s):
         raise ValueError("not base64url")
     return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+
+
+def _calendar_ok(ts: str) -> bool:
+    """Calendar check of issued_at (shape already checked): a real date, hour 0-23, minute 0-59, second 0-60 (a leap second stays valid)."""
+    m = _ISSUED_PARTS.fullmatch(ts)
+    if not m:
+        return False
+    y, mo, d, h, mi, s = (int(x) for x in m.groups())
+    try:
+        datetime.date(y, mo, d)
+    except ValueError:
+        return False
+    return h <= 23 and mi <= 59 and s <= 60
 
 
 def _check_canonical(v: Any, path: str = "$") -> None:
@@ -563,6 +578,8 @@ def check_format(r: Any) -> List[str]:
         errs.append("token counts out of range")
     if not _ISSUED.match(r["issued_at"]):
         errs.append("issued_at must be RFC 3339 UTC (Z)")
+    elif not _calendar_ok(r["issued_at"]):
+        errs.append("issued_at is not a date and time that exist on the calendar")
     try:
         canonical_json(r)
     except ValueError as e:

@@ -79,3 +79,20 @@ class FormatRules(unittest.TestCase):
         self.assertTrue(res.ok, res.errors)
         self.assertEqual(len([w for w in res.warnings if w.startswith("T-6")]), 1)
         self.assertEqual(v.verify_l1(r, keys).warnings, [])
+
+    def test_issued_at_calendar(self):
+        bad = ["2026-13-01T00:00:00Z", "2026-00-10T00:00:00Z", "2026-01-00T00:00:00Z", "2026-02-30T00:00:00Z", "2026-02-29T00:00:00Z", "1900-02-29T00:00:00Z",
+               "2100-02-29T00:00:00Z", "2026-04-31T00:00:00Z", "2026-06-31T00:00:00Z", "2026-09-31T00:00:00Z", "2026-11-31T00:00:00Z", "2026-01-32T00:00:00Z",
+               "2026-12-04T24:00:00Z", "2026-12-04T10:60:00Z", "2026-12-04T10:00:61Z", "2026-12-04T10:00:99Z", "0000-01-01T00:00:00Z", "2026-12-04T25:00:00.5Z",
+               "2026-12-04T10:00:00Z\n"]
+        good = ["2024-02-29T00:00:00Z", "2000-02-29T12:00:00Z", "2026-12-31T23:59:59.999999Z", "2016-12-31T23:59:60Z", "2026-12-04T10:00:60.5Z",
+                "2026-01-31T00:00:00Z", "2026-04-30T00:00:00Z", "0001-01-01T00:00:00Z", "9999-12-31T23:59:59Z"]
+
+        def f(ver, r):
+            for t in bad:
+                errs = v.check_format(dict(r, issued_at=t))
+                self.assertTrue(any(e.startswith("issued_at") for e in errs), (ver, t, errs))
+            for t in good:
+                self.assertEqual(v.check_format(dict(r, issued_at=t)), [], (ver, t))
+            self.assertTrue(any(e.startswith("issued_at must be") for e in v.check_format(dict(r, issued_at="2026-12-04 10:00:00Z"))))
+        self.for_all(f)
