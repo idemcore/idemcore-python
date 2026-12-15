@@ -34,6 +34,7 @@ import hashlib
 import decimal
 import json
 import os
+import re
 import secrets
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Iterator, List, Mapping, Optional, Sequence, Union
@@ -372,7 +373,7 @@ class TraceVerification:
         return self.ok
 
 
-def verify_trace(trace: Mapping[str, Any], *, keys: _verify.KeysLike = None, check_receipts: bool = True,
+def _verify_trace_core(trace: Mapping[str, Any], *, keys: _verify.KeysLike = None, check_receipts: bool = True,
                  trusted_signers: Optional[Sequence[Union[str, Mapping[str, str]]]] = None,
                  require_signature: bool = False) -> TraceVerification:
     """Verify a trace offline (no network).
@@ -478,6 +479,47 @@ def verify_trace(trace: Mapping[str, Any], *, keys: _verify.KeysLike = None, che
     elif valid:
         warns.append("signature valid but signer not pinned (pass trusted_signers)")
     out.ok = not errs
+    return out
+
+
+# T-2: an index or count above 2^53 - 1 cannot be hashed the same way by every implementation. A trace that holds such a number and fails
+# only on its index, links, canonical form or hashes is accepted with a warning now and rejected from 1.0.0. Any other failure still rejects.
+_T2_CHAIN = re.compile(r"^(step \d+: (index |prev does not link|not canonical|hash mismatch)|manifest_hash mismatch|manifest is not canonical|step_count |head does not match|empty trace)")
+
+
+def _has_int_above(v: Any, limit: int, depth: int = 0) -> bool:
+    if isinstance(v, bool):
+        return False
+    if isinstance(v, int):
+        return abs(v) > limit
+    if isinstance(v, float):
+        return v == v and abs(v) != float("inf") and v.is_integer() and abs(v) > limit
+    if depth > 64:
+        return False
+    if isinstance(v, Mapping):
+        return any(_has_int_above(x, limit, depth + 1) for x in v.values())
+    if isinstance(v, (list, tuple)):
+        return any(_has_int_above(x, limit, depth + 1) for x in v)
+    return False
+
+
+def verify_trace(trace: Mapping[str, Any], *, keys: _verify.KeysLike = None, check_receipts: bool = True,
+                 trusted_signers: Optional[Sequence[Union[str, Mapping[str, str]]]] = None,
+                 require_signature: bool = False) -> TraceVerification:
+    """Verify a trace offline (no network).
+
+    Checks the step chain, step hashes, the manifest hash, each tool/note hash, each
+    model step's request hash and text hash, and (check_receipts) each receipt's
+    Ed25519 signature against keys (default: bundled Idemcore keys) plus its
+    prompt / output-token / text commitments. trusted_signers is a list of key
+    ids (ed25519:...) or public JWKs; with it, at least one valid signature from
+    that list is required."""
+    out = _verify_trace_core(trace, keys=keys, check_receipts=check_receipts, trusted_signers=trusted_signers,
+                             require_signature=require_signature)
+    if not out.ok and out.errors and _has_int_above(trace, _verify._SAFE_INT) and all(_T2_CHAIN.match(e) for e in out.errors):
+        out.warnings.insert(0, "T-2: the trace holds an integer above 2^53 - 1, so its hashes cannot be relied on (rejected from 1.0.0)")
+        del out.errors[:]
+        out.ok = True
     return out
 
 
