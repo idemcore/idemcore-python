@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.4
+
+- A 403 (`PermissionDeniedError`) now names the scope the endpoint needs, for example `receipts:read` for `get_receipt` / `get_log`, `receipts:verify` for `verify_remote` / `replay`, and `audit:export` for `audit_export`.
+- Docs: `verify_remote` and `verify_trace` are described in the SDK documentation. No API or receipt format change.
+
 ## 0.3.3
 
 - Offline verification of **r6-draft** receipts (current production chat receipts), matching

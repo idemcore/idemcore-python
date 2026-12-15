@@ -82,6 +82,25 @@ def _chat_result(data: Dict[str, Any], messages: List[Message], headers: Mapping
     )
 
 
+def _needed_scope(method: str, path: str) -> Optional[str]:
+    """The API scope an endpoint needs (None when unknown), so a 403 can name it."""
+    p = path.split("?", 1)[0]
+    if p.startswith("/v1/audit/export"):
+        return "audit:export"
+    if p.startswith("/v1/receipts/verify") or p.startswith("/v1/receipts/replay"):
+        return "receipts:verify"
+    if method == "GET" and p.startswith("/v1/receipts/"):
+        return "receipts:read"
+    return None
+
+
+def _with_scope_hint(message: str, method: str, path: str) -> str:
+    scope = _needed_scope(method, path)
+    if not scope or scope in message:
+        return message
+    return f"{message} (this endpoint needs the {scope} scope; create or sign in with a key or token that has it)"
+
+
 class ChatStream:
     """Iterate over :class:`StreamChunk` objects. After the stream ends, ``result``
     holds the full :class:`ChatResult` (text, receipt, salt, usage)."""
@@ -320,7 +339,10 @@ class Idemcore:
                     err = (json.loads(text).get("error") or {})
                 except (ValueError, AttributeError):
                     err = {}
-                exc = error_from(e.code, err.get("type"), err.get("message") or f"HTTP {e.code}", hdrs)
+                msg = err.get("message") or f"HTTP {e.code}"
+                if e.code == 403:
+                    msg = _with_scope_hint(msg, method, path)
+                exc = error_from(e.code, err.get("type"), msg, hdrs)
                 if attempt < retries and e.code in (429, 503) and exc.type != "insufficient_quota":
                     attempt += 1
                     time.sleep(min(float(hdrs.get("retry-after", "1") or 1), 20.0))
