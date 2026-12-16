@@ -16,7 +16,7 @@ are also welcome at the same address.
 
 ## How to report
 
-Email **security@idemcore.net** with the subject `SECURITY: idemcore-python`, or use
+Email **dev@idemcore.net** with the subject `SECURITY: idemcore-python`, or use
 GitHub's private vulnerability reporting ("Report a vulnerability" on the Security tab).
 Include the package version, a minimal reproduction and the Python version and OS you
 used.
