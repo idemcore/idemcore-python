@@ -1,0 +1,7 @@
+Conservative grep-based scan of the files added in this pull request (rule names and line numbers only).
+SUMMARY files=4 BLOCK=0 REVIEW=0 unreadable=0
+--- CODE_OF_CONDUCT.md (verbatim Contributor Covenant 2.1 with the contact line filled in)
+BLOCK superlative: CODE_OF_CONDUCT.md: 1 line(s) -> [17]
+SUMMARY files=1 BLOCK=1 REVIEW=0 unreadable=0
+
+The one hit in CODE_OF_CONDUCT.md is an ordinary word in the verbatim Contributor Covenant text.

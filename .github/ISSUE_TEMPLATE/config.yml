@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security report
+    url: https://github.com/idemcore/idemcore-python/security/policy
+    about: Please report security issues privately. See SECURITY.md.
+  - name: Documentation
+    url: https://idemcore.net/docs
+    about: Guides and API reference.
