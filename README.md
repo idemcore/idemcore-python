@@ -129,6 +129,8 @@ The production receipt-signing public key is bundled
 (`idemcore.verify.DEFAULT_TRUSTED_KEYS`); pass `keys=client.keys()` to use the live
 key set instead.
 
+`idemcore.verify` uses the standard library (and `cryptography` for the signature check) and makes no network call, so offline verification needs no separate entry point: import it as shown above.
+
 ## Reproducible agents (record, replay, verify)
 
 Record a whole agent run (model calls with their receipts, tool calls, approvals) as a hash-chained trace,

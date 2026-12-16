@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.5.0
+
+Verification follows the Idemcore receipt and log specification 1.0.0-rc.1. Rules marked T-1 to T-7 are accepted with a warning now and rejected from 1.0.0. Valid r1, r2 and r6-draft receipts are accepted as before; no key order, receipt hash or receipt format changed.
+
+- **Trace hashes (W-01):** trace_json now writes numbers in the RFC 8785 form, the form the JS SDK writes. This changes the hash of a Python-recorded trace whose tool arguments or results hold a number written with an exponent (for example 1e-07 is now 1e-7); receipts are unchanged. Re-record such a trace with 0.5.0, or verify the old trace with 0.3.4.
+- Transition profile: verification results carry a warnings list; T-1 to T-7 inputs are accepted with a warning that starts with the id (format_warnings, receipt_text_warnings, key_set_warnings, LevelResult.warnings, VerificationResult.warnings).
+- verify.check_format: key_id must be ed25519: followed by 16 lowercase hex digits; signature must be 86 base64url characters (a non-canonical last character gives the T-6 warning); issued_at must exist on the calendar (year 0001 to 9999, leap day and second 60 valid). Rejected in both profiles.
+- verify.parse_log_v2, text input: a control character, DEL, NUL, a non-ASCII character, a CR inside a line or a missing final LF is rejected. Pre-split line lists are unchanged.
+- verify.check_format: r6-draft attachments items are checked.
+- trace.verify_trace: a step index above 2^53 - 1 is accepted with the T-2 warning when it is the only cause of failure (rejected from 1.0.0); a trace signature whose alg is not Ed25519 is rejected.
+- TrustedKey.from_jwk() and load_keys() refuse a key object with a private component (d, p, q, dp, dq, qi, oth, k); the message carries no key material.
+- Client: a 403 on chat names the chat scope, and the scope hint uses a whole-token match; verify_receipt with a salt that is not base64url returns a failed disclosure level instead of raising; audit_export() passes an unknown format through to the server; a chat answer without a receipt id raises IdemcoreError; APIConnectionError has type "connection_error"; replay() passes the build value through.
+- README: offline verification needs no separate entry point; import idemcore.verify.
+
 ## 0.3.4
 
 - A 403 (`PermissionDeniedError`) now names the scope the endpoint needs, for example `receipts:read` for `get_receipt` / `get_log`, `receipts:verify` for `verify_remote` / `replay`, and `audit:export` for `audit_export`.

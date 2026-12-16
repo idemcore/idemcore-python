@@ -152,3 +152,15 @@ class R6Draft(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TransitionLogTests(unittest.TestCase):
+    def test_empty_line_in_the_log_keeps_l2_ok_and_adds_t1(self):
+        lines = LOG.split("\n")
+        with_blank = "\n".join([lines[0], ""] + lines[1:])
+        clean = verify_receipt(R, keys=[KEY], log_text=LOG)
+        self.assertEqual((clean.ok, clean.warnings), (True, []))
+        res = verify_receipt(R, keys=[KEY], log_text=with_blank)
+        self.assertTrue(res.ok)
+        self.assertEqual([w.split(":")[0] for w in res.levels["L2"].warnings], ["T-1"])
+        self.assertEqual([w.split(":")[0] for w in res.warnings], ["T-1"])

@@ -31,8 +31,10 @@ from __future__ import annotations
 import base64
 import datetime as _dt
 import hashlib
+import decimal
 import json
 import os
+import re
 import secrets
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Iterator, List, Mapping, Optional, Sequence, Union
@@ -67,14 +69,72 @@ def _rn(r, name):
 
 
 # ------------------------------------------------------------------ hashing
+def _number_text(x: float) -> str:
+    """A float in the RFC 8785 (ECMAScript) form: shortest round-trip digits, plain notation for
+    exponents from -7 to 20, otherwise 1e-7 or 1e+21; a whole float has no ".0"; -0.0 is 0."""
+    if x != x or x in (float("inf"), float("-inf")):
+        raise ValueError("Out of range float values are not JSON compliant")
+    if x == 0:
+        return "0"
+    sign, digits, exp = decimal.Decimal(repr(abs(x))).as_tuple()
+    ds = "".join(map(str, digits)).rstrip("0") or "0"
+    k = len(ds)
+    n = len(digits) + exp                      # value = 0.ds * 10**n
+    if k <= n <= 21:
+        out = ds + "0" * (n - k)
+    elif 0 < n <= 21:
+        out = ds[:n] + "." + ds[n:]
+    elif -6 < n <= 0:
+        out = "0." + "0" * (-n) + ds
+    else:
+        e = n - 1
+        out = (ds[0] if k == 1 else ds[0] + "." + ds[1:]) + "e" + ("+" if e >= 0 else "-") + str(abs(e))
+    return ("-" if x < 0 else "") + out
+
+
+def _dump(v: Any, sort_keys: bool) -> str:
+    if v is None:
+        return "null"
+    if v is True:
+        return "true"
+    if v is False:
+        return "false"
+    if isinstance(v, str):
+        return json.dumps(v, ensure_ascii=False)
+    if isinstance(v, int):
+        return int.__repr__(v)
+    if isinstance(v, float):
+        return _number_text(v)
+    if isinstance(v, (list, tuple)):
+        return "[" + ",".join(_dump(x, sort_keys) for x in v) + "]"
+    if isinstance(v, dict):
+        items = sorted(v.items(), key=lambda kv: kv[0]) if sort_keys else list(v.items())
+        parts = []
+        for k, x in items:
+            if isinstance(k, str):
+                ks = k
+            elif k is True or k is False or k is None:
+                ks = "true" if k is True else "false" if k is False else "null"
+            elif isinstance(k, int):
+                ks = int.__repr__(k)
+            elif isinstance(k, float):
+                ks = _number_text(k)
+            else:
+                raise TypeError(f"keys must be str, int, float, bool or None, not {type(k).__name__}")
+            parts.append(json.dumps(ks, ensure_ascii=False) + ":" + _dump(x, sort_keys))
+        return "{" + ",".join(parts) + "}"
+    raise TypeError(f"Object of type {type(v).__name__} is not JSON serializable")
+
+
 def trace_json(value: Any, *, sort_keys: bool = True) -> str:
     """JSON text for tool arguments, results and notes: no whitespace, non-ASCII
-    literal, finite floats allowed. Keys are sorted, except for tool results,
+    literal, finite floats allowed, numbers in the RFC 8785 form (the form the JS SDK writes).
+    Keys are sorted, except for tool results,
     which keep the tool's key order so a replayed agent sees exactly the object
     the tool returned. The text is stored as is and hashed as bytes, so
     verification never re-serialises it."""
     try:
-        return json.dumps(value, sort_keys=sort_keys, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+        return _dump(value, sort_keys)
     except (TypeError, ValueError) as e:
         raise TypeError(f"tool arguments and results must be JSON-serialisable: {e}") from None
 
@@ -313,7 +373,7 @@ class TraceVerification:
         return self.ok
 
 
-def verify_trace(trace: Mapping[str, Any], *, keys: _verify.KeysLike = None, check_receipts: bool = True,
+def _verify_trace_core(trace: Mapping[str, Any], *, keys: _verify.KeysLike = None, check_receipts: bool = True,
                  trusted_signers: Optional[Sequence[Union[str, Mapping[str, str]]]] = None,
                  require_signature: bool = False) -> TraceVerification:
     """Verify a trace offline (no network).
@@ -397,6 +457,9 @@ def verify_trace(trace: Mapping[str, Any], *, keys: _verify.KeysLike = None, che
     # signatures
     valid: List[str] = []
     for sg in trace.get("signatures") or []:
+        if not isinstance(sg, Mapping) or sg.get("alg") != "Ed25519":
+            errs.append(f"signature {sg.get('kid') if isinstance(sg, Mapping) else None}: alg must be Ed25519")
+            continue
         try:
             raw = _verify.b64u_decode(sg["x"])
             kid = "ed25519:" + hashlib.sha256(raw).hexdigest()[:16]
@@ -419,6 +482,47 @@ def verify_trace(trace: Mapping[str, Any], *, keys: _verify.KeysLike = None, che
     elif valid:
         warns.append("signature valid but signer not pinned (pass trusted_signers)")
     out.ok = not errs
+    return out
+
+
+# T-2: an index or count above 2^53 - 1 cannot be hashed the same way by every implementation. A trace that holds such a number and fails
+# only on its index, links, canonical form or hashes is accepted with a warning now and rejected from 1.0.0. Any other failure still rejects.
+_T2_CHAIN = re.compile(r"^(step \d+: (index |prev does not link|not canonical|hash mismatch)|manifest_hash mismatch|manifest is not canonical|step_count |head does not match|empty trace)")
+
+
+def _has_int_above(v: Any, limit: int, depth: int = 0) -> bool:
+    if isinstance(v, bool):
+        return False
+    if isinstance(v, int):
+        return abs(v) > limit
+    if isinstance(v, float):
+        return v == v and abs(v) != float("inf") and v.is_integer() and abs(v) > limit
+    if depth > 64:
+        return False
+    if isinstance(v, Mapping):
+        return any(_has_int_above(x, limit, depth + 1) for x in v.values())
+    if isinstance(v, (list, tuple)):
+        return any(_has_int_above(x, limit, depth + 1) for x in v)
+    return False
+
+
+def verify_trace(trace: Mapping[str, Any], *, keys: _verify.KeysLike = None, check_receipts: bool = True,
+                 trusted_signers: Optional[Sequence[Union[str, Mapping[str, str]]]] = None,
+                 require_signature: bool = False) -> TraceVerification:
+    """Verify a trace offline (no network).
+
+    Checks the step chain, step hashes, the manifest hash, each tool/note hash, each
+    model step's request hash and text hash, and (check_receipts) each receipt's
+    Ed25519 signature against keys (default: bundled Idemcore keys) plus its
+    prompt / output-token / text commitments. trusted_signers is a list of key
+    ids (ed25519:...) or public JWKs; with it, at least one valid signature from
+    that list is required."""
+    out = _verify_trace_core(trace, keys=keys, check_receipts=check_receipts, trusted_signers=trusted_signers,
+                             require_signature=require_signature)
+    if not out.ok and out.errors and _has_int_above(trace, _verify._SAFE_INT) and all(_T2_CHAIN.match(e) for e in out.errors):
+        out.warnings.insert(0, "T-2: the trace holds an integer above 2^53 - 1, so its hashes cannot be relied on (rejected from 1.0.0)")
+        del out.errors[:]
+        out.ok = True
     return out
 
 

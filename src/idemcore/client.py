@@ -63,8 +63,11 @@ def _chat_result(data: Dict[str, Any], messages: List[Message], headers: Mapping
     choice = (data.get("choices") or [{}])[0]
     idem = data.get("idemcore") or {}
     receipt = data.get("idemcore_receipt") or idem.get("receipt") or {}
+    if not isinstance(receipt.get("receipt_id"), str):
+        # every answer carries a signed receipt (docs); an answer without one is a server error, as in the JS SDK
+        raise IdemcoreError("response carried no receipt", type="server_error")
     disc = idem.get("disclosure") or {}
-    rid = receipt.get("receipt_id") or headers.get("idemcore-receipt-id") or ""
+    rid = receipt["receipt_id"]
     return ChatResult(
         text=(choice.get("message") or {}).get("content") or "",
         receipt_id=rid,
@@ -91,12 +94,19 @@ def _needed_scope(method: str, path: str) -> Optional[str]:
         return "receipts:verify"
     if method == "GET" and p.startswith("/v1/receipts/"):
         return "receipts:read"
+    if method == "POST" and p.startswith("/v1/chat/completions"):
+        return "chat"
     return None
+
+
+def _names_scope(message: str, scope: str) -> bool:
+    """True when the scope appears as a whole token: no letter, digit, "_", ":", "." or "-" next to it."""
+    return re.search("(?<![A-Za-z0-9_:.-])" + re.escape(scope) + "(?![A-Za-z0-9_:.-])", message) is not None
 
 
 def _with_scope_hint(message: str, method: str, path: str) -> str:
     scope = _needed_scope(method, path)
-    if not scope or scope in message:
+    if not scope or _names_scope(message, scope):
         return message
     return f"{message} (this endpoint needs the {scope} scope; create or sign in with a key or token that has it)"
 
@@ -443,10 +453,8 @@ class Idemcore:
             body["salt"] = salt
         if output_token_ids is not None:
             body["output_token_ids"] = list(output_token_ids)
-        if build is not None:
-            if build not in ("main", "alt"):
-                raise InvalidRequestError("build must be 'main' or 'alt'", type="invalid_request_error")
-            body["build"] = build
+        if build:
+            body["build"] = build  # not checked here; the server names the valid values (as in the JS SDK)
         return self._request("POST", "/v1/receipts/replay", body=body)[0]
 
     def replay_result(self, result: ChatResult, *, build: Optional[str] = None) -> Dict[str, Any]:
@@ -471,8 +479,7 @@ class Idemcore:
         if format == "json":
             body["format"] = "json"
             return self._request("POST", "/v1/audit/export", body=body)[0]
-        if format != "ndjson":
-            raise InvalidRequestError("format must be 'ndjson' or 'json'", type="invalid_request_error")
+        # any other format value is not checked here: the request is sent without it and the answer is read as ndjson (as in the JS SDK)
         text, _ = self._request("POST", "/v1/audit/export", body=body, raw=True)
         return [json.loads(line) for line in text.splitlines() if line.strip()]
 
