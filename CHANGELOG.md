@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.1
 
 - Client: POST requests, including `chat` and `chat_stream`, retry HTTP 503 responses whose error `code` is `warming_up`. The client honors `Retry-After` (each wait is at most 30 seconds; 3 seconds if the header is missing or invalid) and stops after `cold_start_timeout` seconds of waiting (default 120; `0` disables the wait). Other POST failures, including a generic 503, 429, 500, and connection errors, are still not retried. GET retry behavior is unchanged. `IdemcoreError` exposes `code` and `retry_after` when the API sends them.
 
