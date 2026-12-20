@@ -22,8 +22,49 @@ from .errors import APIConnectionError, IdemcoreError, InvalidRequestError, erro
 from . import verify as _verify
 
 DEFAULT_BASE_URL = "https://api.idemcore.net"
+DEFAULT_COLD_START_TIMEOUT = 120.0
 _RECEIPT_ID = re.compile(r"^rcpt_[0-9a-f]{24}$")
+_WARMUP_SLEEP_MAX = 30.0
+_WARMUP_SLEEP_FALLBACK = 3.0
 MessagesLike = Union[str, Sequence[Mapping[str, str]]]
+
+
+def _parse_error_payload(text: str) -> Dict[str, Any]:
+    """Return the JSON object from an error body, or ``{}`` when it is not an object."""
+    try:
+        payload = json.loads(text)
+    except ValueError:
+        return {}
+    return payload if isinstance(payload, dict) else {}
+
+
+def _error_fields(payload: Mapping[str, Any]) -> tuple:
+    """``(type, code, message)`` from ``{"error": {...}}``, with a top-level ``code`` fallback."""
+    err = payload.get("error")
+    err = err if isinstance(err, dict) else {}
+    typ = err.get("type") if isinstance(err.get("type"), str) else None
+    code = err.get("code") if isinstance(err.get("code"), str) and err.get("code") else None
+    if code is None:
+        top = payload.get("code")
+        code = top if isinstance(top, str) and top else None
+    msg = err.get("message") if isinstance(err.get("message"), str) else ""
+    return typ, code, msg
+
+
+def _is_warming_up(status: Optional[int], code: Optional[str]) -> bool:
+    return status == 503 and code == "warming_up"
+
+
+def _warmup_sleep_seconds(headers: Mapping[str, str]) -> float:
+    """Delay before retrying a ``warming_up`` response. Honors ``Retry-After`` when it is a number."""
+    raw = headers.get("retry-after")
+    try:
+        delay = float(raw) if raw is not None and raw != "" else None
+    except (TypeError, ValueError):
+        delay = None
+    if delay is None or delay < 0 or delay != delay:  # missing, invalid, or NaN
+        delay = _WARMUP_SLEEP_FALLBACK
+    return min(delay, _WARMUP_SLEEP_MAX)
 
 
 def _messages(m: MessagesLike) -> List[Message]:
@@ -146,7 +187,8 @@ class ChatStream:
                 data = json.loads(ev)
                 if "error" in data:
                     err = data["error"] or {}
-                    raise error_from(None, err.get("type"), err.get("message", "stream error"), self._headers)
+                    raise error_from(None, err.get("type"), err.get("message", "stream error"), self._headers,
+                                     code=err.get("code") if isinstance(err.get("code"), str) else None)
                 if data.get("usage"):
                     self._usage = data["usage"]
                 if "idemcore_receipt" in data:
@@ -228,12 +270,19 @@ class Idemcore:
     def __init__(self, api_key: Optional[str] = None, *, base_url: Optional[str] = None,
                  timeout: float = 120.0, max_retries: int = 2, user_agent: Optional[str] = None,
                  access_token: Optional[str] = None, service_account_key: Optional[Mapping[str, Any]] = None,
-                 key_file: Optional[str] = None, scopes: Optional[Sequence[str]] = None):
+                 key_file: Optional[str] = None, scopes: Optional[Sequence[str]] = None,
+                 cold_start_timeout: float = DEFAULT_COLD_START_TIMEOUT):
         """Credentials, first match wins: ``api_key``, ``access_token`` (a ready idt_ token, not refreshed),
         ``service_account_key`` (a parsed key file), ``key_file`` (path to a service-account or API key file);
         then the environment in the CLI's order: IDEMCORE_ACCESS_TOKEN (alias IDEMCORE_TOKEN), IDEMCORE_API_KEY,
         IDEMCORE_CREDENTIALS_FILE. Service-account keys are exchanged for short-lived access tokens
-        (client credentials, optional ``scopes``) that are reused until a minute before expiry."""
+        (client credentials, optional ``scopes``) that are reused until a minute before expiry.
+
+        ``max_retries`` applies to GET requests on HTTP 429/503. POST requests are retried only
+        when the API returns HTTP 503 with ``code == "warming_up"`` (the model is starting and
+        nothing was billed). Those retries wait for ``Retry-After`` and stop after
+        ``cold_start_timeout`` seconds of waiting (default 120). Pass ``cold_start_timeout=0``
+        to disable that wait."""
         self._api_key: Optional[str] = None
         self._token: Optional[str] = None
         self._sa: Optional[Dict[str, Any]] = None
@@ -259,6 +308,7 @@ class Idemcore:
         self.base_url = url[:-3] if url.endswith("/v1") else url
         self.timeout = timeout
         self.max_retries = max(0, int(max_retries))
+        self.cold_start_timeout = max(0.0, float(cold_start_timeout))
         self.user_agent = user_agent or f"idemcore-python/{__version__}"
 
     def __repr__(self) -> str:  # never show the key
@@ -305,7 +355,8 @@ class Idemcore:
                 desc = b.get("error_description") or (b.get("error") if isinstance(b.get("error"), str) else None) or f"HTTP {e.code}"
                 raise error_from(401, "authentication_error", f"service-account sign-in failed: {desc}") from None
             err = b.get("error") if isinstance(b.get("error"), dict) else {}
-            raise error_from(e.code, err.get("type"), err.get("message") or f"HTTP {e.code}") from None
+            code = err.get("code") if isinstance(err.get("code"), str) else None
+            raise error_from(e.code, err.get("type"), err.get("message") or f"HTTP {e.code}", code=code) from None
         except (urllib.error.URLError, OSError) as e:
             raise APIConnectionError(f"could not reach {self.base_url}: {e}") from None
         tok = body.get("access_token") if isinstance(body, dict) else None
@@ -330,8 +381,12 @@ class Idemcore:
         if auth:
             headers["Authorization"] = "Bearer " + self._bearer()
         renewed = False
-        retries = self.max_retries if method == "GET" else 0  # never repeat a chat call
+        retries = self.max_retries if method == "GET" else 0  # POST is retried only for warming_up
         attempt = 0
+        warmup_waited = 0.0
+        warmup_attempts = 0
+        # Safety cap so a Retry-After of 0 cannot loop forever; the time budget is the usual bound.
+        warmup_limit = max(8, int(self.cold_start_timeout) + 1)
         while True:
             req = urllib.request.Request(url, data=data, method=method, headers=headers)
             try:
@@ -345,18 +400,25 @@ class Idemcore:
                 hdrs = {k.lower(): v for k, v in e.headers.items()}
                 text = e.read().decode("utf-8", "replace")
                 e.close()
-                try:
-                    err = (json.loads(text).get("error") or {})
-                except (ValueError, AttributeError):
-                    err = {}
-                msg = err.get("message") or f"HTTP {e.code}"
+                payload = _parse_error_payload(text)
+                typ, code, parsed_msg = _error_fields(payload)
+                msg = parsed_msg or f"HTTP {e.code}"
                 if e.code == 403:
                     msg = _with_scope_hint(msg, method, path)
-                exc = error_from(e.code, err.get("type"), msg, hdrs)
+                exc = error_from(e.code, typ, msg, hdrs, code=code)
                 if attempt < retries and e.code in (429, 503) and exc.type != "insufficient_quota":
                     attempt += 1
                     time.sleep(min(float(hdrs.get("retry-after", "1") or 1), 20.0))
                     continue
+                if (method != "GET" and _is_warming_up(e.code, code) and self.cold_start_timeout > 0
+                        and warmup_attempts < warmup_limit):
+                    remaining = self.cold_start_timeout - warmup_waited
+                    if remaining > 0:
+                        sleep_for = min(_warmup_sleep_seconds(hdrs), remaining)
+                        warmup_attempts += 1
+                        warmup_waited += sleep_for
+                        time.sleep(sleep_for)
+                        continue
                 raise exc from None
             except (urllib.error.URLError, OSError) as e:
                 if attempt < retries:

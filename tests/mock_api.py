@@ -47,8 +47,19 @@ def make_handler(state):
             self.end_headers()
             self.wfile.write(body)
 
-        def _err(self, status, typ, msg, headers=None):
-            self._send(status, {"error": {"type": typ, "message": msg}}, headers)
+        def _err(self, status, typ, msg, headers=None, extra=None):
+            extra = extra or {}
+            err = {"type": typ, "message": msg}
+            body = {"error": err}
+            if extra.get("top_level_code"):
+                body["code"] = extra["top_level_code"]
+            elif extra.get("code"):
+                err["code"] = extra["code"]
+            if extra.get("estimated_ready_seconds") is not None:
+                err["estimated_ready_seconds"] = extra["estimated_ready_seconds"]
+            if extra.get("message"):
+                err["message"] = extra["message"]
+            self._send(status, extra.get("raw_body", body), headers)
 
         def _handle(self, method):
             n = int(self.headers.get("Content-Length") or 0)
@@ -61,8 +72,10 @@ def make_handler(state):
             if self.headers.get("Authorization") != "Bearer " + KEY:
                 return self._err(401, "authentication_error", "invalid or missing API key")
             if state.fail_next:
-                st, typ, hd = state.fail_next.pop(0)
-                return self._err(st, typ, "injected", hd)
+                item = state.fail_next.pop(0)
+                extra = item[3] if len(item) > 3 else None
+                st, typ, hd = item[0], item[1], item[2]
+                return self._err(st, typ, "injected", hd, extra)
             if method == "POST" and self.headers.get("Content-Type") != "application/json":
                 return self._err(415, "invalid_request_error", "Content-Type must be application/json")
             if path == "/v1/models":

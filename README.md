@@ -157,9 +157,13 @@ All errors derive from `idemcore.IdemcoreError` and carry `status`, `type` and
 `message`: `AuthenticationError` (401), `PermissionDeniedError` (403, key lacks a
 scope), `NotFoundError` (404), `ConflictError` (409), `InvalidRequestError` (400/415), `RateLimitError`
 (429, see `.retry_after`), `InsufficientQuotaError` (429), `ServiceUnavailableError`
-(503), `InternalServerError` (5xx), `APIConnectionError` (network). GET requests are
-retried on 429/503 (`max_retries`, default 2); chat requests are never retried
-automatically, so a retry never creates a second receipt behind your back.
+(503, see `.code` and `.retry_after`), `InternalServerError` (5xx), `APIConnectionError` (network). GET requests are
+retried on 429/503 (`max_retries`, default 2). POST requests, including chat, are
+retried only when the API returns HTTP 503 with `code` `warming_up` (the model is
+starting and nothing was billed). Those retries honor `Retry-After` and stop after
+`cold_start_timeout` seconds of waiting (default 120; pass `0` to disable). Other
+POST failures are not retried, so a retry never creates a second receipt behind
+your back.
 
 ## Using the OpenAI SDK instead
 
