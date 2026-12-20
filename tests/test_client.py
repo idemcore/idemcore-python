@@ -3,6 +3,8 @@ import asyncio
 import os
 import sys
 import unittest
+import urllib.error
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -11,6 +13,7 @@ from mock_api import KEY, V, MockAPI  # noqa: E402
 import idemcore  # noqa: E402
 from idemcore import (AsyncIdemcore, AuthenticationError, Idemcore, InvalidRequestError,  # noqa: E402
                       NotFoundError, RateLimitError, ServiceUnavailableError)
+from idemcore.errors import APIConnectionError  # noqa: E402
 
 
 class ClientTests(unittest.TestCase):
@@ -116,9 +119,10 @@ class ClientTests(unittest.TestCase):
         self.assertTrue(self.c.models())  # GET retried once
         st.fail_next = [(429, "rate_limit_error", {"retry-after": "0"})]
         with self.assertRaises(RateLimitError) as cm:
-            self.c.chat("hi")  # chat is never retried
+            self.c.chat("hi")  # POST is not retried on 429
         self.assertEqual(cm.exception.status, 429)
         self.assertEqual(cm.exception.retry_after, 0.0)
+        self.assertEqual(len([r for r in st.requests if r["path"] == "/v1/chat/completions"]), 1)
         st.fail_next = [(429, "insufficient_quota", {})]
         with self.assertRaises(idemcore.InsufficientQuotaError):
             self.c.models()
@@ -149,6 +153,124 @@ class ClientTests(unittest.TestCase):
         self.assertEqual(s.result.salt, V["salt_b64u"])
         self.assertEqual(self.last()["body"]["stream_options"], {"include_usage": True})
         self.assertTrue(self.c.verify_local(s.result, keys=V["keys"]).ok)
+
+    def _warmup(self, retry_after="5", **extra):
+        headers = {} if retry_after is None else {"retry-after": retry_after}
+        payload = {"code": "warming_up", "estimated_ready_seconds": 60,
+                   "message": "The model is starting. Nothing was billed. Please retry after the retry-after interval."}
+        payload.update(extra)
+        return (503, "service_unavailable", headers, payload)
+
+    def test_post_retries_warming_up_then_succeeds(self):
+        st = self.api.state
+        st.fail_next = [self._warmup("5"), self._warmup("7")]
+        with mock.patch("idemcore.client.time.sleep") as slept:
+            r = self.c.chat("hi")
+        self.assertEqual(r.text, V["output_text"])
+        self.assertEqual([c.args[0] for c in slept.call_args_list], [5.0, 7.0])
+        chats = [req for req in st.requests if req["path"] == "/v1/chat/completions"]
+        self.assertEqual(len(chats), 3)
+
+    def test_post_warming_up_honors_retry_after_clamp_and_fallback(self):
+        st = self.api.state
+        st.fail_next = [self._warmup("90")]
+        with mock.patch("idemcore.client.time.sleep") as slept:
+            self.c.chat("hi")
+        self.assertEqual(slept.call_args[0][0], 30.0)
+        st.fail_next = [self._warmup(None)]
+        with mock.patch("idemcore.client.time.sleep") as slept:
+            self.c.chat("hi")
+        self.assertEqual(slept.call_args[0][0], 3.0)
+        st.fail_next = [self._warmup("soon")]
+        with mock.patch("idemcore.client.time.sleep") as slept:
+            self.c.chat("hi")
+        self.assertEqual(slept.call_args[0][0], 3.0)
+
+    def test_post_warming_up_top_level_code(self):
+        st = self.api.state
+        st.fail_next = [(503, "service_unavailable", {"retry-after": "2"}, {"top_level_code": "warming_up"})]
+        with mock.patch("idemcore.client.time.sleep") as slept:
+            r = self.c.chat("hi")
+        self.assertEqual(r.text, V["output_text"])
+        slept.assert_called_once_with(2.0)
+
+    def test_post_warming_up_budget_exhausted(self):
+        c = Idemcore(KEY, base_url=self.api.url, cold_start_timeout=10)
+        st = self.api.state
+        st.fail_next = [self._warmup("6")] * 4
+        with mock.patch("idemcore.client.time.sleep") as slept:
+            with self.assertRaises(ServiceUnavailableError) as cm:
+                c.chat("hi")
+        self.assertEqual(cm.exception.status, 503)
+        self.assertEqual(cm.exception.code, "warming_up")
+        self.assertEqual(cm.exception.retry_after, 6.0)
+        self.assertEqual([c.args[0] for c in slept.call_args_list], [6.0, 4.0])
+        chats = [req for req in st.requests if req["path"] == "/v1/chat/completions"]
+        self.assertEqual(len(chats), 3)
+
+    def test_post_warming_up_opt_out(self):
+        c = Idemcore(KEY, base_url=self.api.url, cold_start_timeout=0)
+        st = self.api.state
+        st.fail_next = [self._warmup("5")]
+        with mock.patch("idemcore.client.time.sleep") as slept:
+            with self.assertRaises(ServiceUnavailableError) as cm:
+                c.chat("hi")
+        self.assertEqual(cm.exception.code, "warming_up")
+        slept.assert_not_called()
+        chats = [req for req in st.requests if req["path"] == "/v1/chat/completions"]
+        self.assertEqual(len(chats), 1)
+
+    def test_post_does_not_retry_other_failures(self):
+        st = self.api.state
+        cases = [
+            (503, "service_unavailable", {}, {"code": "model_unavailable"}),
+            (503, "service_unavailable", {}, None),
+            (429, "rate_limit_error", {"retry-after": "0"}, None),
+            (500, "server_error", {}, None),
+        ]
+        for item in cases:
+            st.fail_next = [item]
+            before = len(st.requests)
+            with mock.patch("idemcore.client.time.sleep") as slept:
+                with self.assertRaises(idemcore.IdemcoreError):
+                    self.c.chat("hi")
+            slept.assert_not_called()
+            self.assertEqual(len(st.requests) - before, 1)
+
+        with mock.patch("idemcore.client.urllib.request.urlopen",
+                        side_effect=urllib.error.URLError("boom")) as opened:
+            with mock.patch("idemcore.client.time.sleep") as slept:
+                with self.assertRaises(APIConnectionError):
+                    self.c.chat("hi")
+            slept.assert_not_called()
+            self.assertEqual(opened.call_count, 1)
+
+        with mock.patch("idemcore.client.urllib.request.urlopen",
+                        side_effect=TimeoutError("timed out")) as opened:
+            with mock.patch("idemcore.client.time.sleep") as slept:
+                with self.assertRaises(APIConnectionError):
+                    self.c.chat("hi")
+            slept.assert_not_called()
+            self.assertEqual(opened.call_count, 1)
+
+    def test_stream_retries_warming_up_before_stream_starts(self):
+        st = self.api.state
+        st.fail_next = [self._warmup("4"), self._warmup("4")]
+        with mock.patch("idemcore.client.time.sleep") as slept:
+            with self.c.chat_stream("hi") as s:
+                text = "".join(ch.delta for ch in s)
+        self.assertEqual(text, V["output_text"])
+        self.assertEqual([c.args[0] for c in slept.call_args_list], [4.0, 4.0])
+        chats = [req for req in st.requests if req["path"] == "/v1/chat/completions"]
+        self.assertEqual(len(chats), 3)
+
+    def test_get_503_retry_unchanged(self):
+        st = self.api.state
+        st.fail_next = [(503, "service_unavailable", {"retry-after": "0"})]
+        with mock.patch("idemcore.client.time.sleep") as slept:
+            self.assertTrue(self.c.models())
+        slept.assert_called_once()
+        self.assertEqual(slept.call_args[0][0], 0.0)
 
     def test_stream_error(self):
         with self.assertRaises(ServiceUnavailableError):

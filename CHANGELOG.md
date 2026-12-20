@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Client: POST requests, including `chat` and `chat_stream`, retry HTTP 503 responses whose error `code` is `warming_up`. The client honors `Retry-After` (each wait is at most 30 seconds; 3 seconds if the header is missing or invalid) and stops after `cold_start_timeout` seconds of waiting (default 120; `0` disables the wait). Other POST failures, including a generic 503, 429, 500, and connection errors, are still not retried. GET retry behavior is unchanged. `IdemcoreError` exposes `code` and `retry_after` when the API sends them.
+
 ## 0.5.0
 
 Verification follows the Idemcore receipt and log specification 1.0.0-rc.1. Rules marked T-1 to T-7 are accepted with a warning now and rejected from 1.0.0. Valid r1, r2 and r6-draft receipts are accepted as before; no key order, receipt hash or receipt format changed.
