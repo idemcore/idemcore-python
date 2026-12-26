@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence, Union
 
 from typing import Literal, TypedDict
 
@@ -11,9 +11,32 @@ Role = Literal["system", "user", "assistant"]
 Privacy = Literal["hash_only", "full"]
 
 
+class TextContentPart(TypedDict):
+    """A text part of an OpenAI-style multimodal message."""
+    type: Literal["text"]
+    text: str
+
+
+class ImageURL(TypedDict, total=False):
+    """``url`` is required: an https URL or a data: URL (for example ``data:image/png;base64,...``)."""
+    url: str
+    detail: str
+
+
+class ImageURLContentPart(TypedDict):
+    """An image part of an OpenAI-style multimodal message."""
+    type: Literal["image_url"]
+    image_url: ImageURL
+
+
+ContentPart = Union[TextContentPart, ImageURLContentPart]
+#: Message content: plain text, or a list of text and image parts (vision and OCR models).
+MessageContent = Union[str, Sequence[ContentPart]]
+
+
 class Message(TypedDict):
     role: Role
-    content: str
+    content: MessageContent
 
 
 class Usage(TypedDict, total=False):

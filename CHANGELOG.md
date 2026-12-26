@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.2
+
+- Typing: `Message["content"]` accepts a list of OpenAI-style multimodal content parts (`{"type": "text", "text": ...}` and `{"type": "image_url", "image_url": {"url": ..., "detail": ...}}`) as well as plain text, for vision and OCR models. New exported types: `MessageContent`, `ContentPart`, `TextContentPart`, `ImageURLContentPart`, `ImageURL`. Runtime behavior is unchanged: part lists were already sent as given.
+- Offline verification: receipts from vision and OCR models carry the optional SHA-256 fields `input_commitment_sha256`, `output_commitment_sha256` and `output_tokens_sha256`. They are accepted when present and must be 64 lowercase hex; unknown fields are still rejected. Their r6-draft `attachments` entries may also carry the image metadata `id`, `bytes`, `mime`, `width`, `height`, `uploaded_at` and `exif`, which is checked when present. Text receipts verify as before.
+
 ## 0.5.1
 
 - Client: POST requests, including `chat` and `chat_stream`, retry HTTP 503 responses whose error `code` is `warming_up`. The client honors `Retry-After` (each wait is at most 30 seconds; 3 seconds if the header is missing or invalid) and stops after `cold_start_timeout` seconds of waiting (default 120; `0` disables the wait). Other POST failures, including a generic 503, 429, 500, and connection errors, are still not retried. GET retry behavior is unchanged. `IdemcoreError` exposes `code` and `retry_after` when the API sends them.

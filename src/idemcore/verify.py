@@ -75,13 +75,20 @@ _REQUIRED_R1 = dict(_COMMON, seed=int)
 #: r1 receipts carry two more string fields under their earlier names (the r2
 #: ``chain_check`` and ``engine_version``); they are bound by the signature.
 _R1_LEGACY_COUNT = 2
-_OPTIONAL = {"finish_reason": str, "request_id": str, "output_text_hash": str}
+#: input_commitment_sha256, output_commitment_sha256 and output_tokens_sha256: optional SHA-256
+#: commitments on multimodal (vision and OCR) receipts.
+_OPTIONAL = {"finish_reason": str, "request_id": str, "output_text_hash": str,
+             "input_commitment_sha256": str, "output_commitment_sha256": str, "output_tokens_sha256": str}
+_COMMITMENTS = ("input_commitment_sha256", "output_commitment_sha256", "output_tokens_sha256")
 _HASH_FIELDS = ("weights_hash", "prompt_hash", "params_hash", "output_token_hash", "chain_digest")
 # r6-draft (the draft rules are all in this block): no chain_digest / chain_check; adds log_format and log_chain.
 _REQUIRED_R6 = dict({k: v for k, v in _COMMON.items() if k != "chain_digest"},
                     variant=int, engine_version=str, log_format=str, log_chain=str)
 _HASH_FIELDS_R6 = ("weights_hash", "prompt_hash", "params_hash", "output_token_hash", "log_chain")
 _OPTIONAL_LISTS = ("attachments",)  # r6-draft only: a non-empty list when present
+#: r6-draft attachment entries: name and sha256, plus the image metadata the API signs with vision and OCR receipts.
+_ATTACHMENT_META = ("id", "bytes", "mime", "width", "height", "uploaded_at", "exif")
+_ATT_MIMES = ("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif")
 _SAFE_INT = 2 ** 53 - 1
 
 
@@ -595,13 +602,34 @@ def check_format(r: Any) -> List[str]:
             at = f"attachments[{i}]"
             if not isinstance(it, dict):
                 errs.append(at + " must be an object")
-            elif set(it) != {"name", "sha256"}:
-                errs.append(at + " must hold exactly name and sha256")
+            elif "name" not in it or "sha256" not in it or any(k not in ("name", "sha256") and k not in _ATTACHMENT_META for k in it):
+                # Text-attachment receipts carry exactly name and sha256; vision and OCR receipts also carry image metadata.
+                errs.append(at + " must hold name and sha256, plus the image fields id, bytes, mime, width, height, uploaded_at and exif")
             else:
                 if not isinstance(it["name"], str):
                     errs.append(at + ".name must be a string")
                 if not isinstance(it["sha256"], str) or not re.fullmatch(r"[0-9a-f]{64}", it["sha256"]):
                     errs.append(at + ".sha256 must be 64 lowercase hex")
+                if "id" in it and (not isinstance(it["id"], str) or not re.fullmatch(r"att_[0-9a-f]{24}", it["id"])):
+                    errs.append(at + ".id must be att_ followed by 24 lowercase hex")
+                for k in ("bytes", "width", "height"):
+                    if k in it and (not isinstance(it[k], int) or isinstance(it[k], bool) or it[k] < 1):
+                        errs.append(at + "." + k + " must be a positive integer")
+                if "mime" in it and (not isinstance(it["mime"], str) or it["mime"] not in _ATT_MIMES):
+                    errs.append(at + ".mime is not a supported image format")
+                if "uploaded_at" in it and (not isinstance(it["uploaded_at"], str)
+                                            or not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,6})?Z", it["uploaded_at"])):
+                    errs.append(at + ".uploaded_at must be RFC 3339 UTC (Z)")
+                if "exif" in it:
+                    e = it["exif"]
+                    if not isinstance(e, dict) or not e:
+                        errs.append(at + ".exif must be a non-empty object")
+                    else:
+                        for k, x in e.items():
+                            if k not in ("datetime_original", "make", "model"):
+                                errs.append(at + ".exif: unknown field " + str(k))
+                            elif not isinstance(x, str) or not x or len(x) > 64:
+                                errs.append(at + ".exif." + k + " must be a string (max 64)")
         if errs:
             return errs
     for k in (_HASH_FIELDS_R6 if r6 else _HASH_FIELDS):
@@ -611,6 +639,9 @@ def check_format(r: Any) -> List[str]:
         errs.append(f"log_format must be {LOG_V2}")
     if "output_text_hash" in r and not _HEX64.match(r["output_text_hash"]):
         errs.append("output_text_hash must be 64 lowercase hex")
+    for k in _COMMITMENTS:
+        if k in r and not _HEX64.match(r[k]):
+            errs.append(f"{k} must be 64 lowercase hex")
     if not r6 and (not isinstance(r.get(chk), str) or not _HEX16.match(r[chk])):
         errs.append(f"{chk} must be 16 lowercase hex")
     if not _KEY_ID.fullmatch(r["key_id"]):
