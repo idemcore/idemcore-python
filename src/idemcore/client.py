@@ -26,7 +26,7 @@ DEFAULT_COLD_START_TIMEOUT = 120.0
 _RECEIPT_ID = re.compile(r"^rcpt_[0-9a-f]{24}$")
 _WARMUP_SLEEP_MAX = 30.0
 _WARMUP_SLEEP_FALLBACK = 3.0
-MessagesLike = Union[str, Sequence[Mapping[str, str]]]
+MessagesLike = Union[str, Sequence[Mapping[str, Any]]]
 
 
 def _parse_error_payload(text: str) -> Dict[str, Any]:
