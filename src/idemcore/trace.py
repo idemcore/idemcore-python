@@ -207,7 +207,7 @@ class Session:
     """Record an agent session.
 
     >>> s = Session(client, meta={"task": "weather"})
-    >>> r = s.chat([{"role": "user", "content": "..."}], model="qwen3.8-27b-idna")
+    >>> r = s.chat([{"role": "user", "content": "..."}], model="qwen3-30b-a3b-fp8")
     >>> temp = s.tool("get_weather", {"city": "Paris"}, get_weather)
     >>> trace = s.finish(sign_with=my_private_jwk)   # dict, or s.save("run.trace.json")
 
