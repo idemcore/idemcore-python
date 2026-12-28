@@ -79,7 +79,7 @@ def make_handler(state):
             if method == "POST" and self.headers.get("Content-Type") != "application/json":
                 return self._err(415, "invalid_request_error", "Content-Type must be application/json")
             if path == "/v1/models":
-                return self._send(200, {"object": "list", "data": [{"id": "qwen2.5-7b-instruct-q4", "object": "model", "owned_by": "idemcore"}]})
+                return self._send(200, {"object": "list", "data": [{"id": "qwen3-30b-a3b-fp8", "object": "model", "owned_by": "idemcore"}]})
             if path == "/v1/keys":
                 return self._send(200, {"keys": V["keys"]})
             if path == "/v1/chat/completions":

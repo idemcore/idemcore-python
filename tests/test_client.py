@@ -35,7 +35,7 @@ class ClientTests(unittest.TestCase):
         os.environ["IDEMCORE_API_KEY"] = KEY
         try:
             c = Idemcore(base_url=self.api.url)
-            self.assertEqual(c.models()[0]["id"], "qwen2.5-7b-instruct-q4")
+            self.assertEqual(c.models()[0]["id"], "qwen3-30b-a3b-fp8")
             self.assertNotIn(KEY, repr(c))
             self.assertIn("set", repr(c))
         finally:
